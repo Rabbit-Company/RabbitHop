@@ -134,6 +134,28 @@ describe("fetching", () => {
 		}
 	});
 
+	test("a read finds the series of metrics kept whole that were not asked for", async () => {
+		const text = [
+			"# TYPE req counter",
+			'req_total{status="2xx"} 5',
+			'req_total{status="5xx"} 1',
+			'req_created{status="5xx"} 1700000000',
+			"# TYPE temp gauge",
+			"temp 3",
+			"# TYPE other gauge",
+			"other 1",
+		].join("\n");
+		const fetcher = (async () => new Response(`${text}\n`)) as unknown as typeof fetch;
+		const reading = await read(target("http://exporter.test/metrics"), ['req_total{status="2xx"}', "other"], fetcher, ["req", "temp"]);
+		expect(reading.values).toEqual({ 'req_total{status="2xx"}': 5, other: 1 });
+		expect(reading.found).toEqual([
+			{ key: 'req_total{status="5xx"}', name: "req_total", labels: { status: "5xx" }, value: 1, kind: "counter", help: "" },
+			{ key: "temp", name: "temp", labels: {}, value: 3, kind: "gauge", help: "" },
+		]);
+		// Without metrics kept whole, a read answers as agents always did.
+		expect((await read(target("http://exporter.test/metrics"), ["other"], fetcher)).found).toBeUndefined();
+	});
+
 	test("series too long to store are not offered", async () => {
 		const text = `# TYPE ok gauge\nok 1\n# TYPE huge gauge\nhuge{path="${"a".repeat(MAX_KEY)}"} 2\n`;
 		const fetcher = (async () => new Response(text)) as unknown as typeof fetch;

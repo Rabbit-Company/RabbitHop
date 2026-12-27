@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mergeView } from "../src/web/charts.ts";
+import { legendClick, mergeView } from "../src/web/charts.ts";
 import { compactNumber, compactSeconds, spanLabel, timeTicks } from "../src/web/chart.ts";
 import { barSpan, barUnit, boardMarks, markOf, mergeBoard, statValue, toBars, unitSpec, type BoardMark } from "../src/web/openmetrics.ts";
 
@@ -170,4 +170,25 @@ test("a big number is the latest value, or how much a counter went up and the av
 	expect(statValue(view, gauge, "last", { min: 0, max: 100 })).toBe(20);
 	expect(statValue(view, { counter: true, values: [null, null, null, null] }, "total", null)).toBeNull();
 	expect(statValue(view, gauge, "total", { min: 130, max: 170 })).toBeNull();
+});
+
+test("a click on a legend entry shows only its line, and a second click shows all again", () => {
+	const lines = ["2xx", "3xx", "4xx", "5xx"];
+	const only2xx = legendClick(lines, new Set(), "2xx", false);
+	expect([...only2xx]).toEqual(["3xx", "4xx", "5xx"]);
+	expect([...legendClick(lines, only2xx, "2xx", false)]).toEqual([]);
+	// Another entry moves the chart to that line.
+	expect([...legendClick(lines, only2xx, "4xx", false)]).toEqual(["2xx", "3xx", "5xx"]);
+	// Labels gone from the chart are forgotten.
+	expect([...legendClick(lines, new Set(["gone"]), "2xx", false)]).toEqual(["3xx", "4xx", "5xx"]);
+});
+
+test("Ctrl and click hides or shows one line, and never hides them all", () => {
+	const lines = ["GET", "POST", "PUT"];
+	const noPost = legendClick(lines, new Set(), "POST", true);
+	expect([...noPost]).toEqual(["POST"]);
+	expect([...legendClick(lines, noPost, "POST", true)]).toEqual([]);
+	const onlyPut = legendClick(lines, new Set(["GET", "POST"]), "PUT", true);
+	expect([...onlyPut]).toEqual([]);
+	expect([...legendClick(lines, new Set(["GET"]), "POST", true)]).toEqual(["GET", "POST"]);
 });

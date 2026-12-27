@@ -13,9 +13,10 @@ import {
 	type Formula,
 	type Selector,
 } from "../../../shared/formula.ts";
-import { scrapeProblem, type Discovery, type ScrapeTarget } from "../../../shared/scrape.ts";
+import { MAX_KEY, scrapeProblem, type Discovery, type ScrapeTarget } from "../../../shared/scrape.ts";
 import { checkCsrf, clientIp, field, formData, NO_STORE, page, redirect, type Auth } from "../../auth.ts";
-import { boardToFile, fileToBoard, MAX_FILE_BYTES, type BoardPlace } from "../../board-file.ts";
+import { boardNeeds, boardToFile, fileToBoard, MAX_FILE_BYTES, type BoardPlace, type FileNeeds } from "../../board-file.ts";
+import { fileToRules, rulesNeeds, rulesToFile } from "../../rules-file.ts";
 import { ruleSettings, firingAlerts } from "../../db/alerts.ts";
 import { audit } from "../../db/audit.ts";
 import { config } from "../../config.ts";
@@ -23,6 +24,7 @@ import { listHosts } from "../../db/hosts.ts";
 import { listAllStacks } from "../../db/stacks.ts";
 import { chartView, isRange } from "../../db/metrics.ts";
 import {
+	addSeries,
 	BAR_SECONDS,
 	boardNamed,
 	boardStacks,
@@ -39,6 +41,7 @@ import {
 	getEndpoint,
 	getPanel,
 	INTERVALS,
+	keptMetrics,
 	isPanelStat,
 	isPanelStyle,
 	isPanelUnit,
@@ -59,6 +62,7 @@ import {
 	saveAlertRule,
 	savePanel,
 	setBoardStacks,
+	setKeptMetrics,
 	setSeries,
 	updateEndpoint,
 	type AlertRule,
@@ -330,6 +334,63 @@ export function openmetricsRoutes(app: Web<AppState>, hub: Hub, om: OpenMetrics)
 		return { endpoints: list.map((c) => c.endpoint), series: list.flatMap((c) => c.series), stacks: await stackChoices() };
 	};
 
+	/**
+	 * Keeps on each endpoint what an imported file reads: the series it names, and every metric its sums, ratios and
+	 * percentiles read, kept whole so their new series follow. Gives what could not be kept, in words.
+	 */
+	const keepNeeded = async (needs: FileNeeds, userId: number, ip: string | null): Promise<string[]> => {
+		const notes: string[] = [];
+		const list = await choices();
+		let changed = false;
+		for (const [name, need] of needs) {
+			const e = list.find((c) => c.endpoint.name === name)?.endpoint;
+			if (!e) continue;
+			let discovery: Discovery;
+			try {
+				discovery = await om.discover(e);
+			} catch (err) {
+				notes.push(`${name} could not be read to keep its series: ${explainScrape(err)}`);
+				continue;
+			}
+			const families = discovery.families.filter((f) => f.series.some((s) => need.names.has(s.name)));
+			const served = new Set(discovery.families.flatMap((f) => f.series.map((s) => s.name)));
+			const absent = [...need.names].filter((n) => !served.has(n));
+			if (absent.length > 0)
+				notes.push(`${name} does not serve ${absent.slice(0, 5).join(", ")}${absent.length > 5 ? ` and ${absent.length - 5} more` : ""} yet`);
+			const add = discovery.families.flatMap((f) =>
+				f.series
+					.filter((s) => need.keys.has(s.key) || families.includes(f))
+					.map((s) => ({ key: s.key, name: s.name, labels: s.labels, kind: s.kind, help: f.help })),
+			);
+			if (families.length > 0)
+				await setKeptMetrics(
+					e.id,
+					families.map((f) => f.name),
+					true,
+				);
+			const { added, left } = await addSeries(e.id, add);
+			if (left > 0) notes.push(`${left} series of ${name} did not fit, as an endpoint keeps up to ${MAX_SERIES_PER_ENDPOINT}`);
+			if (added > 0 || families.length > 0) {
+				changed = true;
+				await audit({
+					userId,
+					hostId: e.hostId,
+					action: "metrics.series",
+					target: e.name,
+					detail: `${added} added for an import${families.length > 0 ? `, ${families.length} metrics whole` : ""}`,
+					ip,
+				});
+			}
+		}
+		if (changed) await om.reload();
+		return notes;
+	};
+
+	/** Words for the end of an import's message: what was left out, and what about the endpoints should be known. */
+	const importNotes = (left: string[], notes: string[]) =>
+		(left.length > 0 ? ` Left out ${left.slice(0, 5).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""}.` : "") +
+		notes.map((n) => ` ${n.charAt(0).toUpperCase()}${n.slice(1)}.`).join("");
+
 	app.get("/metrics/boards/:bid/export.json", async (ctx) => {
 		const auth = await requireAuth(ctx);
 		if (auth instanceof Response) return auth;
@@ -365,8 +426,11 @@ export function openmetricsRoutes(app: Web<AppState>, hub: Hub, om: OpenMetrics)
 		} catch {
 			return fail("The file is not a board file. Board files are JSON, as Export gives them.");
 		}
-		const imported = fileToBoard(raw, await boardPlace());
-		if (typeof imported === "string") return fail(imported);
+		const checked = fileToBoard(raw, await boardPlace());
+		if (typeof checked === "string") return fail(checked);
+		const keep = field(form, "keep") === "1";
+		const notes = keep ? await keepNeeded(boardNeeds(raw), auth.user.id, clientIp(ctx)) : [];
+		const imported = keep ? (fileToBoard(raw, await boardPlace()) as typeof checked) : checked;
 		// A board of the same name gets a number, so importing twice keeps both.
 		let name = imported.name;
 		for (let n = 2; await boardNamed(name); n++) name = `${imported.name.slice(0, 58)} ${n}`;
@@ -376,10 +440,8 @@ export function openmetricsRoutes(app: Web<AppState>, hub: Hub, om: OpenMetrics)
 		await audit({ userId: auth.user.id, action: "metrics.board.import", target: name, ip: clientIp(ctx) });
 		const left = imported.skipped;
 		flash(auth, {
-			kind: left.length > 0 ? "error" : "ok",
-			text:
-				`Imported ${name} with ${imported.panels.length} ${imported.panels.length === 1 ? "panel" : "panels"}.` +
-				(left.length > 0 ? ` Left out ${left.slice(0, 5).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""}.` : ""),
+			kind: left.length + notes.length > 0 ? "error" : "ok",
+			text: `Imported ${name} with ${imported.panels.length} ${imported.panels.length === 1 ? "panel" : "panels"}.${importNotes(left, notes)}`,
 		});
 		return redirect(`/metrics/boards/${id}`);
 	});
@@ -822,6 +884,7 @@ export function openmetricsRoutes(app: Web<AppState>, hub: Hub, om: OpenMetrics)
 				state: om.state(e.id),
 				hostName: e.hostId === null ? "The controller" : `The agent on ${(await hostNames())(e.hostId)}`,
 				stored,
+				whole: await keptMetrics(e.id),
 				discovery,
 				discoveryError,
 				csrf: auth.session.csrf,
@@ -838,33 +901,45 @@ export function openmetricsRoutes(app: Web<AppState>, hub: Hub, om: OpenMetrics)
 		const form = await formData(ctx);
 		checkCsrf(auth, form);
 		const e = await loadEndpoint(ctx.params.eid);
-		const wanted = [...new Set(form.getAll("keep").map(String))];
+		const keep = new Set(form.getAll("keep").map(String));
+		const whole = [...new Set(form.getAll("whole").map(String))].filter((name) => name !== "" && name.length <= MAX_KEY).slice(0, 1000);
 		const stored = await listSeries(e.id);
 		const total = await countSeries();
-		if (wanted.length > MAX_SERIES_PER_ENDPOINT) throw new ApiError(400, "too_many", `Keep up to ${MAX_SERIES_PER_ENDPOINT} series of one endpoint.`);
-		if (total - stored.length + wanted.length > MAX_SERIES) throw new ApiError(400, "too_many", `RabbitHop keeps up to ${MAX_SERIES} series in all.`);
 		const have = new Map(stored.map((s) => [s.key, s]));
-		const fresh = wanted.filter((key) => !have.has(key));
-		// New series take their name, labels and kind from what the endpoint serves now.
+		// New series, and every series of a metric kept whole, take their name, labels and kind from what the endpoint serves now.
 		const served = new Map<string, Omit<StoredSeries, "id" | "endpointId">>();
-		if (fresh.length > 0) {
-			let discovery: Discovery;
+		if ([...keep].some((key) => !have.has(key)) || whole.length > 0) {
 			try {
-				discovery = await om.discover(e);
+				const discovery = await om.discover(e);
+				const all = new Set(whole);
+				for (const f of discovery.families)
+					for (const s of f.series) {
+						served.set(s.key, { key: s.key, name: s.name, labels: s.labels, kind: s.kind, help: f.help });
+						if (all.has(f.name)) keep.add(s.key);
+					}
 			} catch (err) {
-				throw new ApiError(502, "unreachable", `The endpoint could not be read to add new series: ${explainScrape(err)}`);
+				// Metrics kept whole fill in at the next read. Series ticked one by one need their details now.
+				if ([...keep].some((key) => !have.has(key)))
+					throw new ApiError(502, "unreachable", `The endpoint could not be read to add new series: ${explainScrape(err)}`);
 			}
-			for (const f of discovery.families)
-				for (const s of f.series) served.set(s.key, { key: s.key, name: s.name, labels: s.labels, kind: s.kind, help: f.help });
 		}
+		const wanted = [...keep];
+		if (wanted.length > MAX_SERIES_PER_ENDPOINT)
+			throw new ApiError(
+				400,
+				"too_many",
+				`Keep up to ${MAX_SERIES_PER_ENDPOINT} series of one endpoint. With the metrics kept whole, this is ${wanted.length}.`,
+			);
+		if (total - stored.length + wanted.length > MAX_SERIES) throw new ApiError(400, "too_many", `RabbitHop keeps up to ${MAX_SERIES} series in all.`);
 		const chosen = wanted.map((key) => have.get(key) ?? served.get(key)).filter((s): s is NonNullable<typeof s> => s !== undefined);
 		const { added, removed } = await setSeries(e.id, chosen);
+		await setKeptMetrics(e.id, whole);
 		await audit({
 			userId: auth.user.id,
 			hostId: e.hostId,
 			action: "metrics.series",
 			target: e.name,
-			detail: `${added} added, ${removed} removed, ${chosen.length} kept`,
+			detail: `${added} added, ${removed} removed, ${chosen.length} kept${whole.length > 0 ? `, ${whole.length} metrics whole` : ""}`,
 			ip: clientIp(ctx),
 		});
 		await om.reload();
@@ -945,7 +1020,7 @@ export function openmetricsRoutes(app: Web<AppState>, hub: Hub, om: OpenMetrics)
 			auth,
 			"Metric alert rules",
 			[METRICS, { label: "Alert rules" }],
-			alertRulesPage({ rules, ruleEnabled: settings.get("metric_rule")?.enabled !== false }),
+			alertRulesPage({ rules, ruleEnabled: settings.get("metric_rule")?.enabled !== false, csrf: auth.session.csrf }),
 			200,
 			["alerts"],
 		);
@@ -987,14 +1062,17 @@ export function openmetricsRoutes(app: Web<AppState>, hub: Hub, om: OpenMetrics)
 		enabled: r.enabled,
 	});
 
-	const loadRule = async (id: string | undefined) => {
-		const rule = await getAlertRule(intParam(id));
-		if (!rule) throw notFound("This rule does not exist.");
-		const list = await choices();
+	/** Whether this account sees what a rule watches: its series, or every endpoint of its formula. */
+	const ruleSeen = (list: Awaited<ReturnType<typeof choices>>) => {
 		const usable = new Set(list.flatMap((c) => c.series.map((s) => s.id)));
 		const seen = new Set(list.map((c) => c.endpoint.id));
-		const ok = rule.seriesId !== null ? usable.has(rule.seriesId) : rule.formula !== null && formulaEndpoints(rule.formula).every((e) => seen.has(e));
-		if (!ok) throw notFound("This rule does not exist.");
+		return (rule: AlertRule) =>
+			rule.seriesId !== null ? usable.has(rule.seriesId) : rule.formula !== null && formulaEndpoints(rule.formula).every((e) => seen.has(e));
+	};
+
+	const loadRule = async (id: string | undefined) => {
+		const rule = await getAlertRule(intParam(id));
+		if (!rule || !ruleSeen(await choices())(rule)) throw notFound("This rule does not exist.");
 		return rule;
 	};
 
@@ -1051,6 +1129,70 @@ export function openmetricsRoutes(app: Web<AppState>, hub: Hub, om: OpenMetrics)
 		if (!result.rule) return ruleFormView(auth, null, result.values, result.problem);
 		await saveAlertRule(null, result.rule);
 		await audit({ userId: auth.user.id, action: "metrics.rule.create", target: result.rule.name, ip: clientIp(ctx) });
+		return redirect("/metrics/alerts");
+	});
+
+	app.get("/metrics/alerts/export.json", async (ctx) => {
+		const auth = await requireAuth(ctx);
+		if (auth instanceof Response) return auth;
+		const list = await choices();
+		const rules = (await listAlertRules()).filter(ruleSeen(list));
+		const file = rulesToFile(rules, { endpoints: list.map((c) => c.endpoint), series: list.flatMap((c) => c.series) });
+		await audit({ userId: auth.user.id, action: "metrics.rule.export", target: `${file.rules.length} rules`, ip: clientIp(ctx) });
+		return new Response(`${JSON.stringify(file, null, "\t")}\n`, {
+			headers: {
+				"Content-Type": "application/json; charset=utf-8",
+				"Content-Disposition": 'attachment; filename="alert-rules.json"',
+				"Cache-Control": NO_STORE,
+			},
+		});
+	});
+
+	app.post("/metrics/alerts/import", async (ctx) => {
+		const auth = await requireAuth(ctx);
+		if (auth instanceof Response) return auth;
+		const form = await formData(ctx);
+		checkCsrf(auth, form);
+		const upload = form.get("file");
+		const fail = (text: string) => {
+			flash(auth, { kind: "error", text });
+			return redirect("/metrics/alerts");
+		};
+		if (!(upload instanceof Blob) || upload.size === 0) return fail("Pick a rules file to import.");
+		if (upload.size > MAX_FILE_BYTES) return fail("A rules file is at most 1 MB.");
+		let raw: unknown;
+		try {
+			raw = JSON.parse(await upload.text());
+		} catch {
+			return fail("The file is not a rules file. Rules files are JSON, as Export gives them.");
+		}
+		const place = async () => {
+			const list = await choices();
+			return { endpoints: list.map((c) => c.endpoint), series: list.flatMap((c) => c.series) };
+		};
+		const checked = fileToRules(raw, await place());
+		if (typeof checked === "string") return fail(checked);
+		const keep = field(form, "keep") === "1";
+		const notes = keep ? await keepNeeded(rulesNeeds(raw), auth.user.id, clientIp(ctx)) : [];
+		const imported = keep ? (fileToRules(raw, await place()) as typeof checked) : checked;
+		// A rule whose name is taken is left out, so importing twice does not alert twice.
+		const taken = new Set((await listAlertRules()).map((r) => r.name.toLowerCase()));
+		const left = [...imported.skipped];
+		let added = 0;
+		for (const rule of imported.rules) {
+			if (taken.has(rule.name.toLowerCase())) {
+				left.push(`${rule.name}, as a rule of that name exists`);
+				continue;
+			}
+			taken.add(rule.name.toLowerCase());
+			await saveAlertRule(null, rule);
+			added++;
+		}
+		await audit({ userId: auth.user.id, action: "metrics.rule.import", target: `${added} rules`, ip: clientIp(ctx) });
+		flash(auth, {
+			kind: left.length + notes.length > 0 ? "error" : "ok",
+			text: `Imported ${added} ${added === 1 ? "rule" : "rules"}.${importNotes(left, notes)}`,
+		});
 		return redirect("/metrics/alerts");
 	});
 

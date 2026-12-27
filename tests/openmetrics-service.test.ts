@@ -14,6 +14,9 @@ import {
 	OpenMetricsStore,
 	readRange,
 	saveAlertRule,
+	listAlertRules,
+	keptMetrics,
+	setKeptMetrics,
 	savePanel,
 	setSeries,
 	updateEndpoint,
@@ -21,12 +24,13 @@ import {
 } from "../src/controller/db/openmetrics.ts";
 import { AgentOffline, type Hub } from "../src/controller/hub.ts";
 import { createHub } from "../src/controller/index.ts";
-import { explainScrape, OpenMetrics } from "../src/controller/openmetrics.ts";
+import { explainScrape, foundSeries, OpenMetrics } from "../src/controller/openmetrics.ts";
 import { lineLabels } from "../src/controller/routes/web/openmetrics.ts";
 import { get, ORIGIN, post, signIn, testApp, type SignedIn } from "./helpers.ts";
 
 const RETENTION = { rawHours: 24, minuteDays: 14, hourDays: 365 };
 const series = (key: string, kind: "gauge" | "counter") => ({ key, name: key.split("{")[0]!, labels: {}, kind, help: "" });
+const bucket = (name: string, le: string) => ({ key: `${name}{le="${le}"}`, name, labels: { le }, kind: "counter" as const, help: "" });
 
 /** An endpoint that serves whatever the test sets, read by the controller. */
 function exporter() {
@@ -99,6 +103,68 @@ describe("metrics service", () => {
 		expect(failed?.failingSince).not.toBeNull();
 		expect(failed?.lastOkAt).not.toBeNull();
 		om.stop();
+	});
+
+	test("a metric kept whole keeps the series it serves later, as far as the limit leaves room", async () => {
+		const { state, fetcher } = exporter();
+		const id = await createEndpoint({
+			name: "svc-whole",
+			url: "http://exporter.test/whole",
+			hostId: null,
+			intervalSeconds: 10,
+			auth: { kind: "none" },
+			insecure: false,
+			enabled: true,
+		});
+		await setSeries(id, [{ key: 'req_total{status="2xx"}', name: "req_total", labels: { status: "2xx" }, kind: "counter", help: "" }]);
+		await setKeptMetrics(id, ["req", "temp"]);
+		const om = new OpenMetrics(offlineHub, new OpenMetricsStore(RETENTION), () => {}, fetcher);
+		await om.reload();
+		const t0 = Math.floor(Date.now() / 1000 / 60) * 60_000 - 600_000;
+
+		state.body = '# TYPE req counter\nreq_total{status="2xx"} 10\n# TYPE other gauge\nother 1\n';
+		await om.readNow(id, t0);
+		expect((await listSeries(id)).map((s) => s.key)).toEqual(['req_total{status="2xx"}']);
+
+		// The first server error and a new gauge appear, and are kept from this read on.
+		state.body =
+			'# TYPE req counter\nreq_total{status="2xx"} 20\nreq_total{status="5xx"} 4\nreq_created{status="5xx"} 1\n# TYPE temp gauge\ntemp 7\n# TYPE other gauge\nother 1\n';
+		await om.readNow(id, t0 + 10_000);
+		const byKey = new Map((await listSeries(id)).map((s) => [s.key, s]));
+		expect([...byKey.keys()].sort()).toEqual(['req_total{status="2xx"}', 'req_total{status="5xx"}', "temp"]);
+		expect(byKey.get('req_total{status="5xx"}')).toMatchObject({ name: "req_total", labels: { status: "5xx" }, kind: "counter" });
+		expect(om.latestValue(byKey.get("temp")!.id)?.value).toBe(7);
+		state.body = '# TYPE req counter\nreq_total{status="2xx"} 30\nreq_total{status="5xx"} 6\n# TYPE temp gauge\ntemp 7\n';
+		await om.readNow(id, t0 + 20_000);
+		expect(om.latestValue(byKey.get('req_total{status="5xx"}')!.id)?.value).toBe(0.2);
+
+		// A full endpoint keeps what fits and says how many did not.
+		await setSeries(id, [
+			...[...byKey.values()].map(({ id: _, endpointId: __, ...s }) => s),
+			...Array.from({ length: 196 }, (_, i) => series(`filler_${i}`, "gauge")),
+		]);
+		await om.reload();
+		state.body = '# TYPE req counter\nreq_total{status="3xx"} 1\nreq_total{status="4xx"} 1\nreq_total{status="1xx"} 1\n';
+		const full = await om.readNow(id, t0 + 30_000);
+		expect(full?.unkept).toBe(2);
+		expect((await listSeries(id)).length).toBe(200);
+		om.stop();
+	});
+
+	test("series an agent reports as found are checked before they are kept", () => {
+		expect(
+			foundSeries([
+				{ key: 'a{x="1"}', name: "a", labels: { x: "1", bad: 2 }, kind: "counter", value: 3, help: "h" },
+				{ key: "b", name: "c", labels: {}, kind: "gauge", value: 1 },
+				{ key: 5, name: "a" },
+				"junk",
+				{ key: "d", name: "d", kind: "weird" },
+			]),
+		).toEqual([
+			{ key: 'a{x="1"}', name: "a", labels: { x: "1" }, kind: "counter", help: "h", value: 3 },
+			{ key: "d", name: "d", labels: {}, kind: "gauge", help: "", value: Number.NaN },
+		]);
+		expect(foundSeries("nope")).toEqual([]);
 	});
 
 	test("rules alert on fresh values only, and an offline agent makes its endpoint unknown", async () => {
@@ -938,5 +1004,209 @@ describe("metrics pages", () => {
 		expect(bad.status).toBe(400);
 		expect(await bad.text()).toContain("The file is not a board file.");
 		expect(await (await upload(JSON.stringify({ format: "other" }))).text()).toContain("This is not a board file exported from RabbitHop.");
+	});
+
+	test("a metric kept whole in the picker keeps all its series, and imports keep what they read", async () => {
+		const admin = await sharedAdmin();
+		const body = { text: "" };
+		const shop = Bun.serve({
+			port: 0,
+			hostname: "127.0.0.1",
+			fetch: () => new Response(body.text, { headers: { "Content-Type": "text/plain; version=0.0.4" } }),
+		});
+		try {
+			body.text = [
+				"# HELP shop_req Requests.",
+				"# TYPE shop_req counter",
+				'shop_req_total{status="2xx"} 5',
+				'shop_req_total{status="4xx"} 1',
+				"# TYPE shop_lat histogram",
+				'shop_lat_bucket{le="0.1"} 1',
+				'shop_lat_bucket{le="+Inf"} 2',
+				"shop_lat_sum 0.3",
+				"shop_lat_count 2",
+				"# TYPE shop_temp gauge",
+				'shop_temp{room="a"} 1',
+				'shop_temp{room="b"} 2',
+				"",
+			].join("\n");
+			const id = await createEndpoint({
+				name: "om-whole",
+				url: `http://127.0.0.1:${shop.port}/metrics`,
+				hostId: null,
+				intervalSeconds: 30,
+				auth: { kind: "none" },
+				insecure: false,
+				enabled: true,
+			});
+			const save = await post(app, `/metrics/endpoints/${id}/series`, { _csrf: admin.csrf, whole: "shop_req", keep: 'shop_temp{room="a"}' }, admin.cookie);
+			expect(save.status).toBe(303);
+			expect((await listSeries(id)).map((s) => s.key).sort()).toEqual(['shop_req_total{status="2xx"}', 'shop_req_total{status="4xx"}', 'shop_temp{room="a"}']);
+			expect(await keptMetrics(id)).toEqual(["shop_req"]);
+			const page = await (await get(app, `/metrics/endpoints/${id}`, admin.cookie)).text();
+			expect(page).toMatch(/value="shop_req" data-om-whole\s+checked/);
+			expect(page).toContain("1 metric kept whole, with new series added as they appear");
+
+			// Not kept whole any more: the series stay ticked as they were.
+			await post(app, `/metrics/endpoints/${id}/series`, { _csrf: admin.csrf, keep: ['shop_req_total{status="2xx"}'] }, admin.cookie);
+			expect(await keptMetrics(id)).toEqual([]);
+			expect((await listSeries(id)).map((s) => s.key)).toEqual(['shop_req_total{status="2xx"}']);
+
+			const upload = async (path: string, file: unknown) => {
+				const form = new FormData();
+				form.set("_csrf", admin.csrf);
+				form.set("keep", "1");
+				form.set("file", new Blob([JSON.stringify(file)], { type: "application/json" }), "file.json");
+				const res = await app.handle(new Request(`${ORIGIN}${path}`, { method: "POST", headers: { Origin: ORIGIN, Cookie: admin.cookie }, body: form }));
+				expect(res.status).toBe(303);
+				return { res, page: await (await get(app, res.headers.get("location")!, admin.cookie)).text() };
+			};
+			const sel = (name: string, labels: Record<string, string> = {}) => ({ endpoint: "om-whole", name, labels });
+			const board = await upload("/metrics/boards/import", {
+				format: "rabbithop-board",
+				version: 1,
+				name: "om-whole-board",
+				stacks: [],
+				panels: [
+					{
+						title: "Shop",
+						unit: "number",
+						lines: [{ label: "Room b", endpoint: "om-whole", series: 'shop_temp{room="b"}' }],
+						calcs: [
+							{ label: "Errors", of: sel("shop_req_total", { status: "5xx" }), by: sel("shop_req_total"), q: null },
+							{ label: "p95", of: sel("shop_lat_bucket"), by: null, q: 0.95 },
+							{ label: "Later", of: sel("shop_new_total"), by: null, q: null },
+						],
+					},
+				],
+			});
+			expect(board.page).toContain("Imported om-whole-board with 1 panel. Om-whole does not serve shop_new_total yet.");
+			expect(await keptMetrics(id)).toEqual(["shop_lat", "shop_req"]);
+			const keys = (await listSeries(id)).map((s) => s.key).sort();
+			expect(keys).toEqual([
+				'shop_lat_bucket{le="+Inf"}',
+				'shop_lat_bucket{le="0.1"}',
+				"shop_lat_count",
+				"shop_lat_sum",
+				'shop_req_total{status="2xx"}',
+				'shop_req_total{status="4xx"}',
+				'shop_temp{room="b"}',
+			]);
+			const [panel] = await listPanels(Number(board.res.headers.get("location")!.split("/").pop()));
+			expect(panel!.series).toHaveLength(1);
+			expect(panel!.calcs).toHaveLength(3);
+
+			const rules = await upload("/metrics/alerts/import", {
+				format: "rabbithop-alert-rules",
+				version: 1,
+				rules: [{ name: "om-whole Room a", series: { endpoint: "om-whole", series: 'shop_temp{room="a"}' }, formula: null, op: "above", threshold: 5 }],
+			});
+			expect(rules.page).toContain("Imported 1 rule.");
+			expect((await listSeries(id)).map((s) => s.key)).toContain('shop_temp{room="a"}');
+		} finally {
+			shop.stop(true);
+		}
+	});
+
+	test("alert rules export to a file and import, leaving out missing endpoints and taken names", async () => {
+		const admin = await sharedAdmin();
+		const id = await createEndpoint({
+			name: "om-rules-file",
+			url: "http://localhost:6/m",
+			hostId: null,
+			intervalSeconds: 30,
+			auth: { kind: "none" },
+			insecure: false,
+			enabled: true,
+		});
+		await setSeries(id, [series("om_rf_load", "gauge"), bucket("om_rf_lat_bucket", "1"), bucket("om_rf_lat_bucket", "+Inf")]);
+		const load = (await listSeries(id)).find((s) => s.name === "om_rf_load")!;
+		const lat = { endpoint: id, name: "om_rf_lat_bucket", labels: {} };
+		await saveAlertRule(null, {
+			name: "om-rf Load",
+			seriesId: load.id,
+			formula: null,
+			op: "above",
+			threshold: 4,
+			minutes: 10,
+			severity: "critical",
+			enabled: true,
+		});
+		await saveAlertRule(null, {
+			name: "om-rf Slow",
+			seriesId: null,
+			formula: { of: lat, by: null, q: 0.95 },
+			op: "above",
+			threshold: 0.5,
+			minutes: 5,
+			severity: "warning",
+			enabled: false,
+		});
+
+		expect((await get(app, "/metrics/alerts/export.json", (await signIn(app, { role: "viewer" })).cookie)).status).toBe(403);
+		const exported = await get(app, "/metrics/alerts/export.json", admin.cookie);
+		expect(exported.headers.get("content-disposition")).toBe('attachment; filename="alert-rules.json"');
+		const file = await exported.json();
+		expect(file.format).toBe("rabbithop-alert-rules");
+		const mine = file.rules.filter((r: { name: string }) => r.name.startsWith("om-rf "));
+		expect(mine).toEqual([
+			{
+				name: "om-rf Load",
+				series: { endpoint: "om-rules-file", series: "om_rf_load" },
+				formula: null,
+				op: "above",
+				threshold: 4,
+				minutes: 10,
+				severity: "critical",
+				enabled: true,
+			},
+			{
+				name: "om-rf Slow",
+				series: null,
+				formula: { of: { endpoint: "om-rules-file", name: "om_rf_lat_bucket", labels: {} }, by: null, q: 0.95 },
+				op: "above",
+				threshold: 0.5,
+				minutes: 5,
+				severity: "warning",
+				enabled: false,
+			},
+		]);
+
+		const upload = async (body: string) => {
+			const form = new FormData();
+			form.set("_csrf", admin.csrf);
+			form.set("file", new Blob([body], { type: "application/json" }), "rules.json");
+			const res = await app.handle(
+				new Request(`${ORIGIN}/metrics/alerts/import`, { method: "POST", headers: { Origin: ORIGIN, Cookie: admin.cookie }, body: form }),
+			);
+			expect(res.status).toBe(303);
+			return await (await get(app, "/metrics/alerts", admin.cookie)).text();
+		};
+		// Importing the same rules again adds nothing, as their names are taken.
+		const again = await upload(JSON.stringify({ ...file, rules: mine }));
+		expect(again).toContain("Imported 0 rules. Left out om-rf Load, as a rule of that name exists, om-rf Slow, as a rule of that name exists.");
+
+		const renamed = mine.map((r: { name: string }) => ({ ...r, name: r.name.replace("om-rf", "om-rf copy") }));
+		renamed.push({ ...renamed[0], name: "om-rf Far", series: { endpoint: "elsewhere", series: "x" } });
+		renamed.push({ ...renamed[1], name: "om-rf Not kept", formula: { ...renamed[1].formula, of: { ...renamed[1].formula.of, endpoint: "elsewhere" } } });
+		const shown = await upload(JSON.stringify({ ...file, rules: renamed }));
+		expect(shown).toContain("Imported 2 rules. Left out om-rf Far, as there is no endpoint named elsewhere, om-rf Not kept, as its endpoint is missing here.");
+		const copies = (await listAlertRules()).filter((r) => r.name.startsWith("om-rf copy"));
+		expect(copies.map(({ id: _, ...r }) => r)).toEqual([
+			{ name: "om-rf copy Load", seriesId: load.id, formula: null, op: "above", threshold: 4, minutes: 10, severity: "critical", enabled: true },
+			{
+				name: "om-rf copy Slow",
+				seriesId: null,
+				formula: { of: lat, by: null, q: 0.95 },
+				op: "above",
+				threshold: 0.5,
+				minutes: 5,
+				severity: "warning",
+				enabled: false,
+			},
+		]);
+
+		expect(await upload("{nope")).toContain("The file is not a rules file.");
+		expect(await upload(JSON.stringify({ format: "rabbithop-board", version: 1 }))).toContain("This is not an alert rules file exported from RabbitHop.");
 	});
 });

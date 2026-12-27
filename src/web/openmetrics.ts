@@ -1,6 +1,6 @@
 import { bitRate, bytes, rate } from "../shared/units.ts";
 import { compactNumber, compactSeconds, LineChart, zoneOffset, type ChartData, type ChartKind, type ChartMark, type TimeWindow } from "./chart.ts";
-import { legend } from "./charts.ts";
+import { legend, shownLines } from "./charts.ts";
 
 interface BoardData {
 	range: string | null;
@@ -489,13 +489,13 @@ class Board {
 					values: (shown.values[k] ?? []).map((v) => (v === null ? null : v * unit.scale)),
 				})),
 			};
-			legend(figure, spec);
+			legend(figure, spec, () => this.draw());
 			if (spec.series.every((s) => s.values.every((v) => v === null))) {
 				chart.message(this.range === "1h" || this.range === "6h" ? "No values yet. They appear after the next reads." : "No data for this range yet.");
 				continue;
 			}
 			chart.setWindow(this.window, false);
-			chart.render(spec);
+			chart.render(shownLines(figure, spec));
 		}
 	}
 }
@@ -530,14 +530,17 @@ function pickers(): void {
 		input.addEventListener("keydown", (e) => {
 			if (e.key === "Enter") e.preventDefault();
 		});
-		// Percentiles need every bucket of a histogram, and those are many.
-		form.addEventListener("click", (e) => {
-			const button = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-om-tick-all]");
-			if (!button) return;
-			for (const box of button.closest("[data-om-group]")?.querySelectorAll<HTMLInputElement>('input[name="keep"]') ?? []) {
-				if (!box.closest<HTMLElement>("[data-om-row]")?.hidden) box.checked = true;
+		// A metric kept whole keeps every series it serves, so its own boxes are ticked and wait. The server keeps them all.
+		const wholeOf = (whole: HTMLInputElement) => {
+			for (const box of whole.closest("[data-om-group]")?.querySelectorAll<HTMLInputElement>('input[name="keep"]') ?? []) {
+				if (whole.checked) box.checked = true;
+				box.disabled = whole.checked;
 			}
-			form.dispatchEvent(new Event("change"));
+		};
+		for (const whole of form.querySelectorAll<HTMLInputElement>("[data-om-whole]")) wholeOf(whole);
+		form.addEventListener("change", (e) => {
+			const whole = (e.target as HTMLElement).closest<HTMLInputElement>("[data-om-whole]");
+			if (whole) wholeOf(whole);
 		});
 		const count = form.querySelector<HTMLElement>("[data-om-count]");
 		if (count) {

@@ -241,6 +241,52 @@ export async function setSeries(endpointId: number, chosen: Omit<StoredSeries, "
 	);
 }
 
+/** The metrics each endpoint keeps whole, by endpoint id. A metric goes by its family name, as the picker lists it. */
+export async function listKeptMetrics(): Promise<Map<number, string[]>> {
+	const out = new Map<number, string[]>();
+	for (const r of await sql`SELECT endpoint_id, name FROM om_kept_metrics ORDER BY endpoint_id, name`) {
+		const id = Number(r.endpoint_id);
+		out.set(id, [...(out.get(id) ?? []), r.name]);
+	}
+	return out;
+}
+
+export async function keptMetrics(endpointId: number): Promise<string[]> {
+	return (await sql`SELECT name FROM om_kept_metrics WHERE endpoint_id = ${endpointId} ORDER BY name`).map((r: any) => String(r.name));
+}
+
+/** Keeps exactly these metrics of an endpoint whole, or adds them to those it keeps. */
+export async function setKeptMetrics(endpointId: number, names: string[], add = false): Promise<void> {
+	const wanted = [...new Set(names)];
+	await withWriteLock(() =>
+		sql.begin(async (tx) => {
+			if (!add) await tx`DELETE FROM om_kept_metrics WHERE endpoint_id = ${endpointId}`;
+			for (const name of wanted) await tx`INSERT INTO om_kept_metrics (endpoint_id, name) VALUES (${endpointId}, ${name}) ON CONFLICT DO NOTHING`;
+		}),
+	);
+}
+
+/**
+ * Adds series to those an endpoint keeps, as far as the limits leave room, and leaves the ones it keeps already.
+ * Gives how many were added and how many did not fit.
+ */
+export async function addSeries(endpointId: number, list: Omit<StoredSeries, "id" | "endpointId">[]): Promise<{ added: number; left: number }> {
+	if (list.length === 0) return { added: 0, left: 0 };
+	return withWriteLock(() =>
+		sql.begin(async (tx) => {
+			const current: { series_key: string }[] = await tx`SELECT series_key FROM om_series WHERE endpoint_id = ${endpointId}`;
+			const [total] = await tx`SELECT COUNT(*) AS n FROM om_series`;
+			const have = new Set(current.map((s) => s.series_key));
+			const fresh = [...new Map(list.filter((s) => !have.has(s.key)).map((s) => [s.key, s])).values()];
+			const room = Math.max(0, Math.min(MAX_SERIES_PER_ENDPOINT - current.length, MAX_SERIES - Number(total.n)));
+			for (const s of fresh.slice(0, room))
+				await tx`INSERT INTO om_series (endpoint_id, series_key, name, labels, kind, help)
+					VALUES (${endpointId}, ${s.key}, ${s.name}, ${JSON.stringify(s.labels)}, ${s.kind}, ${s.help.slice(0, 500)})`;
+			return { added: Math.min(room, fresh.length), left: Math.max(0, fresh.length - room) };
+		}),
+	);
+}
+
 export async function listBoards(): Promise<Board[]> {
 	return (await sql`SELECT id, name, position FROM om_boards ORDER BY position, id`).map((r: any) => ({
 		id: Number(r.id),

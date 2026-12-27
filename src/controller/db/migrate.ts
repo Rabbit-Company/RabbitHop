@@ -25,6 +25,7 @@ import postgresFirewallSsh from "./migrations/postgres/0022_firewall_ssh.sql" wi
 import postgresAccounts from "./migrations/postgres/0023_accounts.sql" with { type: "text" };
 import postgresDirectMoves from "./migrations/postgres/0024_direct_moves.sql" with { type: "text" };
 import postgresOpenMetrics from "./migrations/postgres/0025_openmetrics.sql" with { type: "text" };
+import postgresKeptMetrics from "./migrations/postgres/0026_kept_metrics.sql" with { type: "text" };
 import sqliteInit from "./migrations/sqlite/0001_init.sql" with { type: "text" };
 import sqliteMetrics from "./migrations/sqlite/0002_metrics.sql" with { type: "text" };
 import sqliteStacks from "./migrations/sqlite/0003_stacks.sql" with { type: "text" };
@@ -50,6 +51,7 @@ import sqliteFirewallSsh from "./migrations/sqlite/0022_firewall_ssh.sql" with {
 import sqliteAccounts from "./migrations/sqlite/0023_accounts.sql" with { type: "text" };
 import sqliteDirectMoves from "./migrations/sqlite/0024_direct_moves.sql" with { type: "text" };
 import sqliteOpenMetrics from "./migrations/sqlite/0025_openmetrics.sql" with { type: "text" };
+import sqliteKeptMetrics from "./migrations/sqlite/0026_kept_metrics.sql" with { type: "text" };
 
 export interface Migration {
 	name: string;
@@ -90,6 +92,7 @@ export function migrations(): Migration[] {
 		{ name: "0023_accounts", statements: statements(isPostgres ? postgresAccounts : sqliteAccounts) },
 		{ name: "0024_direct_moves", statements: statements(isPostgres ? postgresDirectMoves : sqliteDirectMoves) },
 		{ name: "0025_openmetrics", statements: statements(isPostgres ? postgresOpenMetrics : sqliteOpenMetrics) },
+		{ name: "0026_kept_metrics", statements: statements(isPostgres ? postgresKeptMetrics : sqliteKeptMetrics) },
 	];
 }
 

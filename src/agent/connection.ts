@@ -33,7 +33,7 @@ import { checkRestorePaths, deleteBackup, listItems, restoreBackup, runBackup, t
 import { backupFolder, browseSnapshot, ownerOf, pruneRepo, restoreFolder, safeRelative, verifySnapshot } from "./backup/repo.ts";
 import type { BackupItem, BackupMode, DestinationConfig, Listener, SyncSourceItem, SyncTargetItem } from "../shared/protocol.ts";
 import type { JobProgress } from "../shared/progress.ts";
-import { discover, read, type ScrapeTarget } from "../shared/scrape.ts";
+import { discover, MAX_KEY, read, type ScrapeTarget } from "../shared/scrape.ts";
 import { closeListener, controllerCheck, internetChecks, openListener, probe } from "./net.ts";
 import { chooseTransport, closeReceiver, forgetSent, openReceiver, receive, relayStream, sendItems } from "./sync.ts";
 import { hostname } from "node:os";
@@ -465,6 +465,11 @@ export class AgentSession {
 				return (await read(
 					scrapeTarget(params),
 					(Array.isArray(params.keys) ? params.keys : []).slice(0, 1000).map(String),
+					fetch,
+					(Array.isArray(params.metrics) ? params.metrics : [])
+						.slice(0, 1000)
+						.map(String)
+						.filter((name) => name.length <= MAX_KEY),
 				)) satisfies Methods["metrics.read"]["result"];
 			case "net.ping":
 				return { ok: true } satisfies Methods["net.ping"]["result"];

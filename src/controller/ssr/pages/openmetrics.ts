@@ -257,6 +257,14 @@ export function boardFormPage(input: {
 							<form method="post" action="/metrics/boards/import" enctype="multipart/form-data" class="stack">
 								${csrfField(input.csrf)}
 								<label>Board file <input type="file" name="file" accept=".json,application/json" required /></label>
+								<label class="check">
+									<input type="checkbox" name="keep" value="1" checked />
+									<span>Keep what it reads on its endpoints</span>
+								</label>
+								<p class="muted small">
+									Ticks the series it names, and keeps the metrics its sums, ratios and percentiles read whole, so their new series follow. Up to
+									${MAX_SERIES_PER_ENDPOINT} series an endpoint.
+								</p>
 								<div class="actions"><button class="button" type="submit">Import board</button></div>
 							</form>
 						</section>`
@@ -704,6 +712,8 @@ export function endpointPage(input: {
 	state: EndpointState | null;
 	hostName: string;
 	stored: StoredSeries[];
+	/** The metrics kept whole, by family name. */
+	whole: string[];
 	discovery: Discovery | null;
 	discoveryError: string | null;
 	csrf: string;
@@ -712,8 +722,11 @@ export function endpointPage(input: {
 	const e = input.endpoint;
 	const s = input.state;
 	const kept = new Set(input.stored.map((x) => x.key));
+	const whole = new Set(input.whole);
 	const served = new Set(input.discovery?.families.flatMap((f) => f.series.map((x) => x.key)) ?? []);
 	const gone = input.stored.filter((x) => !served.has(x.key));
+	const servedFamilies = new Set(input.discovery?.families.map((f) => f.name) ?? []);
+	const goneWhole = input.whole.filter((name) => !servedFamilies.has(name));
 	return html`${metricsTabs("endpoints", true)}
 		<div class="stack">
 			<section class="panel stack" data-live="om-endpoint-${e.id}">
@@ -736,11 +749,21 @@ export function endpointPage(input: {
 							${statusBadge(e, s, input.stored.length)} ${s?.lastOkAt ? ` ${ago(s.lastOkAt)}${s.durationMs !== null ? `, in ${s.durationMs} ms` : ""}` : ""}
 							${s?.error ? html`<div class="warn-text">${s.error}</div>` : ""}
 							${s && s.missing > 0 && !s.error ? html`<div class="muted small">${s.missing} kept series were not served in the last read.</div>` : ""}
+							${
+								s?.unkept
+									? html`<div class="warn-text">
+											${s.unkept} new series of metrics kept whole did not fit, as an endpoint keeps up to ${MAX_SERIES_PER_ENDPOINT}.
+										</div>`
+									: ""
+							}
 						</dd>
 					</div>
 					<div>
 						<dt>Kept series</dt>
-						<dd>${input.stored.length} of ${MAX_SERIES_PER_ENDPOINT} for this endpoint</dd>
+						<dd>
+							${input.stored.length} of ${MAX_SERIES_PER_ENDPOINT} for this
+							endpoint${whole.size > 0 ? ` | ${whole.size} ${whole.size === 1 ? "metric" : "metrics"} kept whole, with new series added as they appear` : ""}
+						</dd>
 					</div>
 				</dl>
 			</section>
@@ -752,7 +775,8 @@ export function endpointPage(input: {
 								<p class="muted small">The series kept so far are listed below. Fix the address or sign in with Edit, then open this page again.</p>`
 						: html`<p class="muted">
 								What the endpoint serves right now. Only ticked series are stored. Counters are stored as their rate per second, everything else as it reads.
-								Unticking a series deletes its history, and the panel lines and alert rules that use it.
+								Unticking a series deletes its history, and the panel lines and alert rules that use it. A metric kept whole also keeps the series it serves
+								later, such as the first request with a new status.
 							</p>`
 				}
 				<form method="post" action="/metrics/endpoints/${e.id}/series" class="stack">
@@ -763,9 +787,16 @@ export function endpointPage(input: {
 						<button class="button primary" type="submit">Save choice</button>
 					</div>
 					${
-						gone.length > 0
+						gone.length + goneWhole.length > 0
 							? html`<div class="om-group" data-om-group>
 									<h3 class="om-group-title">Kept, but not served right now</h3>
+									${goneWhole.map(
+										(name) =>
+											html`<label class="check om-choice" data-om-row data-om-text="${name.toLowerCase()}">
+												<input type="checkbox" name="whole" value="${name}" checked />
+												<span class="small">All of <span class="mono">${name}</span>, also new series</span>
+											</label>`,
+									)}
 									${gone.map(
 										(x) =>
 											html`<label class="check om-choice" data-om-row data-om-text="${x.key.toLowerCase()}">
@@ -784,14 +815,17 @@ export function endpointPage(input: {
 								<span class="badge">${f.type === "unknown" ? "untyped" : f.type}</span>
 								<span class="muted small">${f.series.length} ${f.series.length === 1 ? "series" : "series"}${f.help ? ` | ${f.help}` : ""}</span>
 							</summary>
-							${
-								f.type === "histogram" || f.type === "gaugehistogram"
-									? html`<p class="om-family-tools muted small">
-											Percentiles need every <span class="mono">_bucket</span> series of a label set.
-											<button type="button" class="link small" data-om-tick-all>Tick all of ${f.name}</button>
-										</p>`
-									: ""
-							}
+							<div class="om-family-tools">
+								<label class="check small">
+									<input type="checkbox" name="whole" value="${f.name}" data-om-whole ${whole.has(f.name) ? "checked" : ""} />
+									<span>Keep all of <span class="mono">${f.name}</span>, also series it serves later</span>
+								</label>
+								${
+									f.type === "histogram" || f.type === "gaugehistogram"
+										? html`<span class="muted small">Percentiles need every <span class="mono">_bucket</span> series of a label set.</span>`
+										: ""
+								}
+							</div>
 							${f.series.map(
 								(x) =>
 									html`<label class="check om-choice" data-om-row data-om-text="${`${x.key} ${f.help}`.toLowerCase()}">
@@ -832,12 +866,16 @@ export interface RuleForm {
 export function alertRulesPage(input: {
 	rules: { rule: AlertRule; series: StoredSeries | null; watches: string; endpoint: Endpoint | null; latest: LatestValue | null; firing: boolean }[];
 	ruleEnabled: boolean;
+	csrf: string;
 }): SafeHtml {
 	return html`${metricsTabs("alerts", true)}
 		<section class="panel stack" data-live="om-rules">
 			<div class="charts-head">
 				<h2>Alert rules</h2>
-				<a class="button primary small" href="/metrics/alerts/new">New rule</a>
+				<div class="actions">
+					${input.rules.length > 0 ? html`<a class="button small" href="/metrics/alerts/export.json" download>Export rules</a>` : ""}
+					<a class="button primary small" href="/metrics/alerts/new">New rule</a>
+				</div>
 			</div>
 			<p class="muted">
 				Each rule watches one series, a sum, a ratio or a percentile of a histogram, and alerts when it stays above or below a value for some minutes. Alerts go
@@ -889,6 +927,26 @@ export function alertRulesPage(input: {
 							</table>
 						</div>`
 			}
+		</section>
+		<section class="panel narrow stack">
+			<h2>Import rules</h2>
+			<p class="muted">
+				A rules file from Export, from here or another RabbitHop. Rules whose endpoint or series is not kept here, and rules whose name is taken, are left out
+				and listed after the import.
+			</p>
+			<form method="post" action="/metrics/alerts/import" enctype="multipart/form-data" class="stack">
+				${csrfField(input.csrf)}
+				<label>Rules file <input type="file" name="file" accept=".json,application/json" required /></label>
+				<label class="check">
+					<input type="checkbox" name="keep" value="1" checked />
+					<span>Keep what it reads on its endpoints</span>
+				</label>
+				<p class="muted small">
+					Ticks the series it names, and keeps the metrics its sums, ratios and percentiles read whole, so their new series follow. Up to
+					${MAX_SERIES_PER_ENDPOINT} series an endpoint.
+				</p>
+				<div class="actions"><button class="button" type="submit">Import rules</button></div>
+			</form>
 		</section>`;
 }
 

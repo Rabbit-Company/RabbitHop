@@ -36,6 +36,8 @@ export interface Discovery {
 export interface Reading {
 	/** Values of the series asked for that the endpoint served, by key. */
 	values: Record<string, number>;
+	/** Series of the metrics kept whole that were not asked for, such as a label set served for the first time. */
+	found?: (FoundSeries & { help: string })[];
 	durationMs: number;
 }
 
@@ -154,16 +156,27 @@ export async function discover(target: ScrapeTarget, fetcher: typeof fetch = fet
 	return { families, dropped, durationMs };
 }
 
-/** The values of the series asked for. A series the endpoint no longer serves is missing from the result. */
-export async function read(target: ScrapeTarget, keys: string[], fetcher: typeof fetch = fetch): Promise<Reading> {
+/** The most new series one read reports, as an endpoint keeps no more than this anyway. */
+export const MAX_NEW = 200;
+
+/**
+ * The values of the series asked for. A series the endpoint no longer serves is missing from the result. Series of the
+ * metrics kept whole that were not asked for come back as found, so they can be kept from now on.
+ */
+export async function read(target: ScrapeTarget, keys: string[], fetcher: typeof fetch = fetch, metrics: string[] = []): Promise<Reading> {
 	const { exposition, durationMs } = await fetchExposition(target, fetcher);
 	const wanted = new Set(keys);
+	const whole = new Set(metrics);
 	const values: Record<string, number> = {};
+	const found: NonNullable<Reading["found"]> = [];
 	for (const family of exposition.families) {
+		const keepAll = whole.has(family.name);
 		for (const sample of family.samples) {
 			const key = seriesKey(sample.name, sample.labels);
 			if (wanted.has(key)) values[key] = sample.value;
+			else if (keepAll && found.length < MAX_NEW && key.length <= MAX_KEY && !sample.name.endsWith("_created"))
+				found.push({ key, name: sample.name, labels: sample.labels, value: sample.value, kind: kindOf(family.type, sample.name), help: family.help });
 		}
 	}
-	return { values, durationMs };
+	return whole.size > 0 ? { values, found, durationMs } : { values, durationMs };
 }

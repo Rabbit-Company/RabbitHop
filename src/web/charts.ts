@@ -339,7 +339,7 @@ class ChartsPanel {
 			const note = figure.querySelector<HTMLElement>("[data-chart-note]")!;
 			const empty = spec.series.every((s) => s.values.every((v) => v === null));
 			note.textContent = empty ? "" : noteFor(key, spec, lastValue(this.view.memLimit), this.view.fs.length);
-			legend(figure, spec);
+			legend(figure, spec, () => this.draw());
 			if (empty) {
 				chart.message(
 					figure.dataset.chartEmpty || (this.range === LIVE_RANGE ? "No samples yet. They arrive every 10 seconds." : "No data for this range yet."),
@@ -347,7 +347,7 @@ class ChartsPanel {
 				continue;
 			}
 			chart.setWindow(this.window, false);
-			chart.render(spec);
+			chart.render(shownLines(figure, spec));
 		}
 		this.table();
 	}
@@ -493,10 +493,41 @@ function noteFor(key: string, spec: ChartData, memLimit: number | null, filesyst
 }
 
 /** Two series get a legend with a line key each. One series is named by the chart title. */
-export function legend(figure: HTMLElement, spec: ChartData): void {
+/** The lines of each chart that a click on its legend hid, by label, kept while the chart redraws. */
+const hiddenLines = new WeakMap<HTMLElement, Set<string>>();
+
+/**
+ * Which lines stay hidden after a click on one legend entry. A click shows only that line, and a click on the only line
+ * shown brings all back. With Ctrl or Cmd held, a click hides or shows that line alone. Never hides every line.
+ */
+export function legendClick(labels: string[], hidden: ReadonlySet<string>, clicked: string, toggle: boolean): Set<string> {
+	const now = new Set(labels.filter((l) => hidden.has(l)));
+	if (toggle) {
+		if (now.has(clicked)) now.delete(clicked);
+		else now.add(clicked);
+		return now.size >= labels.length ? new Set() : now;
+	}
+	const alone = labels.every((l) => l === clicked || now.has(l)) && !now.has(clicked);
+	return alone ? new Set() : new Set(labels.filter((l) => l !== clicked));
+}
+
+/** A chart's data with the lines its legend hid left out. */
+export function shownLines(figure: HTMLElement, spec: ChartData): ChartData {
+	const hidden = hiddenLines.get(figure);
+	if (!hidden || hidden.size === 0 || spec.series.length < 2) return spec;
+	const series = spec.series.filter((s) => !hidden.has(s.label));
+	return series.length === 0 ? spec : { ...spec, series };
+}
+
+/**
+ * Lists the lines of a chart with their latest values. Each entry is a button that narrows the chart to its line, and
+ * redraw draws the chart again after a click.
+ */
+export function legend(figure: HTMLElement, spec: ChartData, redraw: () => void): void {
 	let box = figure.querySelector<HTMLElement>(".chart-legend");
 	if (spec.series.length < 2) {
 		box?.remove();
+		hiddenLines.delete(figure);
 		return;
 	}
 	if (!box) {
@@ -504,15 +535,24 @@ export function legend(figure: HTMLElement, spec: ChartData): void {
 		box.className = "chart-legend";
 		figure.querySelector("figcaption")!.after(box);
 	}
+	const labels = spec.series.map((s) => s.label);
+	const hidden = hiddenLines.get(figure) ?? new Set<string>();
 	box.replaceChildren();
 	for (const s of spec.series) {
-		const item = document.createElement("span");
+		const item = document.createElement("button");
+		item.type = "button";
 		item.className = "chart-legend-item";
+		item.setAttribute("aria-pressed", String(!hidden.has(s.label)));
+		item.title = "Show only this line. Ctrl or Cmd and click hides or shows it alone.";
 		const key = document.createElement("span");
 		key.className = `chart-key s${s.slot}`;
 		const label = document.createElement("span");
 		label.textContent = `${s.label} ${spec.format(lastValue(s.values))}`;
 		item.append(key, label);
+		item.addEventListener("click", (e) => {
+			hiddenLines.set(figure, legendClick(labels, hiddenLines.get(figure) ?? new Set(), s.label, e.ctrlKey || e.metaKey));
+			redraw();
+		});
 		box.append(item);
 	}
 }

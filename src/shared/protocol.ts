@@ -313,7 +313,7 @@ export interface Methods {
 	"backup.paths": { params: { paths: string[] }; result: { paths: { path: string; state: PathState }[] } };
 	/** Whether this agent can send and receive direct transfers. */
 	"metrics.discover": { params: ScrapeTarget; result: Discovery };
-	"metrics.read": { params: ScrapeTarget & { keys: string[] }; result: Reading };
+	"metrics.read": { params: ScrapeTarget & { keys: string[]; metrics?: string[] }; result: Reading };
 	"net.ping": { params: Record<string, never>; result: { ok: true } };
 	"net.internet": { params: Record<string, never>; result: { checks: NetCheck[] } };
 	"net.controller": { params: Record<string, never>; result: { check: NetCheck } };

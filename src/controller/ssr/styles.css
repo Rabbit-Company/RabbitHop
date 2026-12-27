@@ -2503,6 +2503,24 @@ td .metric {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.chart-legend-item:hover span:last-child {
+	color: var(--text);
+}
+
+.chart-legend-item[aria-pressed="false"] {
+	opacity: 0.45;
+}
+
+.chart-legend-item[aria-pressed="false"] span:last-child {
+	text-decoration: line-through;
 }
 
 .chart-plot {
@@ -3720,6 +3738,10 @@ form[data-denied]:not(:has(:is(input:not([type="hidden"]), select, textarea))) {
 }
 
 .om-family-tools {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 16px;
 	margin: 2px 0 6px;
 }
 

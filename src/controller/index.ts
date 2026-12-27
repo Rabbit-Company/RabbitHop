@@ -194,7 +194,7 @@ export function createApp(
 	const isUpload = (ctx: { req: Request }) =>
 		/^\/(hosts\/\d+\/shares\/\d+\/files\/upload|api\/agent\/relay\/[^/]+\/\d+\/\d+)$/.test(new URL(ctx.req.url).pathname);
 	/** The series picker sends every ticked series by name, and names with many labels are long. So can an imported board. */
-	const isSeriesPick = (ctx: { req: Request }) => /^\/metrics\/(endpoints\/\d+\/series|boards\/import)$/.test(new URL(ctx.req.url).pathname);
+	const isSeriesPick = (ctx: { req: Request }) => /^\/metrics\/(endpoints\/\d+\/series|boards\/import|alerts\/import)$/.test(new URL(ctx.req.url).pathname);
 	const reads = (ctx: { req: Request }) => ctx.req.method === "GET" || ctx.req.method === "HEAD";
 	app.use(bodyLimit<AppState>({ maxSize: "64kb", skip: (ctx) => reads(ctx) || isUpload(ctx) || isSeriesPick(ctx) }));
 	app.use(bodyLimit<AppState>({ maxSize: "2mb", skip: (ctx) => reads(ctx) || !isSeriesPick(ctx) }));

@@ -1,9 +1,11 @@
-import { discover, read, type Discovery, type Reading, type ScrapeTarget } from "../shared/scrape.ts";
+import { discover, MAX_KEY, MAX_NEW, read, type Discovery, type Reading, type ScrapeTarget } from "../shared/scrape.ts";
 import type { Condition } from "./alerts/engine.ts";
 import { evaluate, formulaEndpoints, formulaSeries, formulaText, type Formula } from "../shared/formula.ts";
 import {
+	addSeries,
 	listAlertRules,
 	listEndpoints,
+	listKeptMetrics,
 	listSeries,
 	pruneFormulas,
 	type AlertRule,
@@ -24,6 +26,8 @@ export interface EndpointState {
 	durationMs: number | null;
 	/** Chosen series the endpoint did not serve in the last read. */
 	missing: number;
+	/** New series of metrics kept whole that the last read found but the limits left no room for. */
+	unkept?: number;
 }
 
 /** The value a series last had, as stored: a gauge as read, a counter as its rate per second. */
@@ -35,6 +39,29 @@ export interface LatestValue {
 const ANNOUNCE_MS = 5000;
 /** A value older than this many reads counts as unknown, so an alert neither fires nor resolves on it. */
 const STALE_READS = 3;
+
+/** New series a read found, as far as they are well formed, as they come from an agent. */
+export function foundSeries(raw: unknown): (Omit<StoredSeries, "id" | "endpointId"> & { value: number })[] {
+	if (!Array.isArray(raw)) return [];
+	const out: (Omit<StoredSeries, "id" | "endpointId"> & { value: number })[] = [];
+	for (const item of raw.slice(0, MAX_NEW)) {
+		if (!item || typeof item !== "object") continue;
+		const f = item as Record<string, unknown>;
+		if (typeof f.key !== "string" || f.key.length === 0 || f.key.length > MAX_KEY || typeof f.name !== "string" || !f.key.startsWith(f.name)) continue;
+		const labels: Record<string, string> = {};
+		if (f.labels && typeof f.labels === "object" && !Array.isArray(f.labels))
+			for (const [k, v] of Object.entries(f.labels)) if (typeof v === "string") labels[k] = v;
+		out.push({
+			key: f.key,
+			name: f.name,
+			labels,
+			kind: f.kind === "counter" ? "counter" : "gauge",
+			help: typeof f.help === "string" ? f.help.slice(0, 500) : "",
+			value: typeof f.value === "number" ? f.value : Number.NaN,
+		});
+	}
+	return out;
+}
 
 /** Agents from before metrics answer with an unknown method. */
 export function explainScrape(err: unknown): string {
@@ -61,6 +88,8 @@ export class OpenMetrics {
 	private readonly states = new Map<number, EndpointState>();
 	private readonly endpoints = new Map<number, Endpoint>();
 	private readonly series = new Map<number, StoredSeries[]>();
+	/** The metrics each endpoint keeps whole, by family name. */
+	private readonly whole = new Map<number, string[]>();
 	private readonly busy = new Set<number>();
 	/** The raw count a counter had at its last read, to work out its rate. */
 	private readonly counters = new Map<number, { value: number; at: number }>();
@@ -92,6 +121,9 @@ export class OpenMetrics {
 		await pruneFormulas();
 		const endpoints = await listEndpoints();
 		const all = await listSeries();
+		const kept = await listKeptMetrics();
+		this.whole.clear();
+		for (const [id, names] of kept) this.whole.set(id, names);
 		const ids = new Set(endpoints.map((e) => e.id));
 		for (const id of this.endpoints.keys()) {
 			if (ids.has(id)) continue;
@@ -100,9 +132,9 @@ export class OpenMetrics {
 			this.series.delete(id);
 			this.states.delete(id);
 		}
-		const kept = new Set(all.map((s) => s.id));
-		for (const id of this.counters.keys()) if (!kept.has(id)) this.counters.delete(id);
-		for (const id of this.latest.keys()) if (!kept.has(id)) this.latest.delete(id);
+		const stored = new Set(all.map((s) => s.id));
+		for (const id of this.counters.keys()) if (!stored.has(id)) this.counters.delete(id);
+		for (const id of this.latest.keys()) if (!stored.has(id)) this.latest.delete(id);
 		for (const e of endpoints) {
 			const before = this.endpoints.get(e.id);
 			// Another address or host may be another exporter, whose counts say nothing about the last ones.
@@ -187,15 +219,17 @@ export class OpenMetrics {
 
 	private async fetch(e: Endpoint, keys: string[]): Promise<Reading> {
 		const target = targetOf(e);
-		if (e.hostId === null) return read(target, keys, this.fetcher);
-		return this.hub.request(e.hostId, "metrics.read", { ...target, keys }, target.timeoutMs + 5000);
+		const metrics = this.whole.get(e.id) ?? [];
+		if (e.hostId === null) return read(target, keys, this.fetcher, metrics);
+		// Agents from before metrics kept whole leave the names out and find nothing new.
+		return this.hub.request(e.hostId, "metrics.read", { ...target, keys, ...(metrics.length > 0 ? { metrics } : {}) }, target.timeoutMs + 5000);
 	}
 
 	/** Reads one endpoint now and stores what it served. */
 	async readNow(id: number, now = Date.now()): Promise<EndpointState | null> {
 		const e = this.endpoints.get(id);
 		if (!e || this.busy.has(id)) return this.state(id);
-		const series = this.series.get(id) ?? [];
+		let series = this.series.get(id) ?? [];
 		this.busy.add(id);
 		const state: EndpointState = this.states.get(id) ?? { lastAt: null, lastOkAt: null, error: null, failingSince: null, durationMs: null, missing: 0 };
 		try {
@@ -203,6 +237,22 @@ export class OpenMetrics {
 				e,
 				series.map((s) => s.key),
 			);
+			// New series of metrics kept whole are kept from now on, and this read is their first value.
+			let unkept = 0;
+			const found = foundSeries(reading.found);
+			if (found.length > 0 && this.endpoints.has(id)) {
+				const { added, left } = await addSeries(
+					id,
+					found.map(({ value: _, ...f }) => f),
+				);
+				unkept = left;
+				if (left > 0 && !state.unkept) logger.info(`Metrics endpoint ${e.name} serves ${left} new series of metrics it keeps whole, over its limit.`);
+				if (added > 0) {
+					series = await listSeries(id);
+					this.series.set(id, series);
+					for (const f of found) if (reading.values[f.key] === undefined) reading.values[f.key] = f.value;
+				}
+			}
 			const at = Date.now();
 			const ts = Math.floor(now / 1000);
 			let missing = 0;
@@ -224,7 +274,7 @@ export class OpenMetrics {
 				this.store.add(s.id, ts, value);
 				this.latest.set(s.id, { value, at: now });
 			}
-			Object.assign(state, { lastAt: at, lastOkAt: at, error: null, failingSince: null, durationMs: reading.durationMs, missing });
+			Object.assign(state, { lastAt: at, lastOkAt: at, error: null, failingSince: null, durationMs: reading.durationMs, missing, unkept });
 		} catch (err) {
 			const message = explainScrape(err);
 			if (state.error !== message) logger.debug(`Metrics endpoint ${e.name} cannot be read: ${message}`);

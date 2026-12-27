@@ -101,6 +101,7 @@ const LEVELS = `
 	GET /metrics view
 	GET /metrics/alerts admin
 	GET /metrics/alerts/:aid admin
+	GET /metrics/alerts/export.json admin
 	GET /metrics/alerts/new admin
 	GET /metrics/boards/:bid view
 	GET /metrics/boards/:bid/data.json view
@@ -210,6 +211,7 @@ const LEVELS = `
 	POST /metrics/alerts admin
 	POST /metrics/alerts/:aid admin
 	POST /metrics/alerts/:aid/delete admin
+	POST /metrics/alerts/import admin
 	POST /metrics/boards admin
 	POST /metrics/boards/:bid admin
 	POST /metrics/boards/:bid/delete admin

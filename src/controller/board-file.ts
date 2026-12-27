@@ -54,7 +54,7 @@ const BOARD_NAME = /^[^<>"\n]{1,64}$/;
 export function boardToFile(board: Board, panels: Panel[], stackIds: number[], place: BoardPlace): BoardFile {
 	const endpoints = new Map(place.endpoints.map((e) => [e.id, e.name]));
 	const series = new Map(place.series.map((s) => [s.id, s]));
-	const selector = (s: Selector): FileSelector => ({ endpoint: endpoints.get(s.endpoint) ?? "", name: s.name, labels: s.labels });
+	const selector = (s: Selector) => selectorToFile(s, endpoints);
 	return {
 		format: "rabbithop-board",
 		version: 1,
@@ -76,6 +76,48 @@ export function boardToFile(board: Board, panels: Panel[], stackIds: number[], p
 	};
 }
 
+/** What a file draws or watches on each endpoint, by endpoint name: series by key, and metrics by sample name. */
+export type FileNeeds = Map<string, { keys: Set<string>; names: Set<string> }>;
+
+/** Adds what lines and formulas of a file read to its needs. Anything malformed is passed over, as reading it reports it. */
+export function addNeeds(needs: FileNeeds, lines: unknown[], formulas: unknown[]): FileNeeds {
+	const of = (endpoint: unknown) => {
+		const name = text(endpoint, 200);
+		if (!needs.has(name)) needs.set(name, { keys: new Set(), names: new Set() });
+		return needs.get(name)!;
+	};
+	for (const line of lines) {
+		if (!line || typeof line !== "object") continue;
+		const l = line as Record<string, unknown>;
+		const key = text(l.series, 20_000);
+		if (key !== "") of(l.endpoint).keys.add(key);
+	}
+	for (const selector of formulas) {
+		if (!selector || typeof selector !== "object") continue;
+		const s = selector as Record<string, unknown>;
+		const name = text(s.name, 200);
+		if (name !== "") of(s.endpoint).names.add(name);
+	}
+	return needs;
+}
+
+/** The series and metrics a board file draws, by endpoint name. */
+export function boardNeeds(raw: unknown): FileNeeds {
+	const panels = raw && typeof raw === "object" && Array.isArray((raw as { panels?: unknown }).panels) ? ((raw as { panels: unknown[] }).panels ?? []) : [];
+	const needs: FileNeeds = new Map();
+	for (const panel of panels) {
+		if (!panel || typeof panel !== "object") continue;
+		const p = panel as Record<string, unknown>;
+		const calcs = (Array.isArray(p.calcs) ? p.calcs : []).filter((c): c is Record<string, unknown> => !!c && typeof c === "object");
+		addNeeds(
+			needs,
+			Array.isArray(p.lines) ? p.lines : [],
+			calcs.flatMap((c) => [c.of, c.by]),
+		);
+	}
+	return needs;
+}
+
 export interface ImportedBoard {
 	name: string;
 	stackIds: number[];
@@ -84,7 +126,33 @@ export interface ImportedBoard {
 	skipped: string[];
 }
 
-const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+export const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+/** A selector of a file, with its endpoint by name. */
+export function selectorToFile(s: Selector, endpointNames: Map<number, string>): FileSelector {
+	return { endpoint: endpointNames.get(s.endpoint) ?? "", name: s.name, labels: s.labels };
+}
+
+/**
+ * A formula of a file, read against the endpoints here by name. Null when an endpoint is missing or the formula is not
+ * one RabbitHop draws, such as a percentile of a series that is not a histogram.
+ */
+export function formulaFromFile(of: unknown, by: unknown, q: unknown, endpoints: Map<string, number>): Formula | null {
+	const selector = (v: unknown): Selector | null => {
+		if (!v || typeof v !== "object") return null;
+		const s = v as Record<string, unknown>;
+		const endpoint = endpoints.get(text(s.endpoint, 200));
+		if (endpoint === undefined) return null;
+		return parseSelector({ endpoint, name: s.name, labels: s.labels });
+	};
+	const f = selector(of);
+	const noBy = by === null || by === undefined;
+	const d = noBy ? null : selector(by);
+	const p = q === null || q === undefined ? null : Number(q);
+	if (f === null || (!noBy && d === null)) return null;
+	if (p !== null && (!(PERCENTILES as readonly number[]).includes(p) || d !== null || !f.name.endsWith("_bucket"))) return null;
+	return { of: f, by: d, q: p };
+}
 
 /**
  * Reads a board file against this install. Lines whose endpoint or series are missing, and stacks that do not exist,
@@ -100,13 +168,6 @@ export function fileToBoard(raw: unknown, place: BoardPlace): ImportedBoard | st
 	if (!Array.isArray(file.panels) || file.panels.length > MAX_PANELS) return `A board file holds up to ${MAX_PANELS} panels.`;
 	const endpoints = new Map(place.endpoints.map((e) => [e.name, e.id]));
 	const skipped: string[] = [];
-	const selector = (v: unknown): Selector | null => {
-		if (!v || typeof v !== "object") return null;
-		const s = v as Record<string, unknown>;
-		const endpoint = endpoints.get(text(s.endpoint, 200));
-		if (endpoint === undefined) return null;
-		return parseSelector({ endpoint, name: s.name, labels: s.labels });
-	};
 
 	const panels: ImportedBoard["panels"] = [];
 	for (const item of file.panels as unknown[]) {
@@ -139,18 +200,11 @@ export function fileToBoard(raw: unknown, place: BoardPlace): ImportedBoard | st
 		for (const calc of Array.isArray(p.calcs) ? p.calcs : []) {
 			if (!calc || typeof calc !== "object") continue;
 			const c = calc as Record<string, unknown>;
-			const of = selector(c.of);
-			const by = c.by === null || c.by === undefined ? null : selector(c.by);
-			const q = c.q === null || c.q === undefined ? null : Number(c.q);
-			const valid =
-				of !== null &&
-				(c.by === null || c.by === undefined || by !== null) &&
-				(q === null || ((PERCENTILES as readonly number[]).includes(q) && by === null && of.name.endsWith("_bucket")));
-			if (!valid) {
+			const formula = formulaFromFile(c.of, c.by, c.q, endpoints);
+			if (!formula) {
 				skipped.push(`a calculated line of ${title}, as its endpoint is missing here`);
 				continue;
 			}
-			const formula: Formula = { of, by, q };
 			calcs.push({ label: text(c.label, 60), formula });
 		}
 		if (series.length + calcs.length === 0) {
