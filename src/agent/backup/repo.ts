@@ -172,7 +172,7 @@ class SnapshotWriter {
 				throw err;
 			}
 		})();
-		// A failure is thrown by close; until then the writes below fail too, so nothing waits for ever.
+		// A failure is thrown by close. Until then the writes below fail too, so nothing waits for ever.
 		this.done.catch(() => {});
 	}
 
@@ -372,7 +372,7 @@ export async function backupFolder(
 			say(`  ${result.files} file(s), ${formatBytes(result.bytes)} so far, ${formatBytes(result.newBytes)} new\n`);
 		};
 
-		// Files are read one at a time, so one buffer serves them all; each piece is copied out at its own size.
+		// Files are read one at a time, so one buffer serves them all. Each piece is copied out at its own size.
 		const scratch = Buffer.allocUnsafe(CHUNK_SIZE);
 		const readFile = async (full: string, info: Stats): Promise<{ ids: string[]; size: number; changed: boolean }> => {
 			// No following a link put in place after the walk looked, so a file outside the share is never read.

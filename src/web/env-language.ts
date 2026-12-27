@@ -4,7 +4,7 @@ import { tags } from "@lezer/highlight";
 /**
  * Highlighting for .env files, read the way Docker Compose reads them: KEY=value lines, optionally after export,
  * # comments, quoted values, an inline comment after a space in an unquoted value, and ${VAR} or $VAR inside
- * unquoted and double quoted values. Lines that are not KEY=value get no colour; the linter marks them.
+ * unquoted and double quoted values. Lines that are not KEY=value get no colour. The linter marks them.
  */
 
 export type EnvTokenType = "comment" | "keyword" | "key" | "punct" | "string" | "number" | "bool" | "variable";

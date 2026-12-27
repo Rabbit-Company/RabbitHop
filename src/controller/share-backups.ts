@@ -267,7 +267,7 @@ export class ShareBackups {
 
 	/**
 	 * Restores a file or folder of a snapshot. `target` is a folder name inside the share, or an absolute folder on the
-	 * host; either must not exist yet or be empty, so nothing is overwritten.
+	 * host. Either must not exist yet or be empty, so nothing is overwritten.
 	 */
 	restore(host: Host, share: Share, backup: ShareBackup, input: { path: string; target: string }, user: User): Promise<number> {
 		const what = input.path ? input.path : "everything";

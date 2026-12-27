@@ -46,7 +46,7 @@ export function closeBrowserSession(csrf: string): void {
 
 /**
  * Drops the live connections of sessions whose account changed. The pages connect again on their own and follow only
- * what the new access allows; open logs and consoles end.
+ * what the new access allows. Open logs and consoles end.
  */
 export function reconnectBrowserSessions(csrfs: string[]): void {
 	for (const csrf of csrfs) {

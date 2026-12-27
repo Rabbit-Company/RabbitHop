@@ -107,6 +107,12 @@ function subject(n: Notice): string {
 	return `[${APP_NAME}] ${prefix}: ${n.title}`;
 }
 
+/** A header carries ASCII only, so other text goes as a MIME encoded word, which ntfy decodes. */
+export function headerText(text: string): string {
+	const flat = text.replace(/[\r\n]+/g, " ");
+	return /^[\x20-\x7e]*$/.test(flat) ? flat : `=?UTF-8?B?${Buffer.from(flat, "utf8").toString("base64")}?=`;
+}
+
 function bodyText(n: Notice): string {
 	return [n.detail, n.link ? `Open: ${n.link}` : null, `${n.host ? `Host ${n.host}, ` : ""}${n.at.replace("T", " ").slice(0, 19)} UTC`]
 		.filter((l) => l)
@@ -123,7 +129,7 @@ export async function deliver(config: ChannelConfig, n: Notice, fetcher: typeof 
 	switch (config.kind) {
 		case "ntfy": {
 			const headers: Record<string, string> = {
-				Title: subject(n),
+				Title: headerText(subject(n)),
 				Priority: n.kind === "resolved" ? "default" : n.severity === "critical" ? "urgent" : n.severity === "warning" ? "high" : "default",
 				Tags: n.kind === "resolved" ? "white_check_mark" : n.severity === "info" ? "information_source" : "warning",
 			};

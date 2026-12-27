@@ -27,7 +27,9 @@ export type RuleId =
 	| "controller_update"
 	| "firewall_reverted"
 	| "system_updates"
-	| "system_reboot";
+	| "system_reboot"
+	| "metric_rule"
+	| "metrics_endpoint";
 
 export interface RuleDefinition {
 	id: RuleId;
@@ -78,7 +80,7 @@ export const RULES: RuleDefinition[] = [
 	{
 		id: "nvme_health",
 		label: "Drive health",
-		help: "SMART failure; on NVMe a critical warning, low spare or media errors; on SATA and SAS pending or uncorrectable sectors.",
+		help: "SMART failure, and also a critical warning, low spare or media errors on NVMe, or pending or uncorrectable sectors on SATA and SAS.",
 		severity: "critical",
 		threshold: null,
 		minutes: 0,
@@ -209,6 +211,25 @@ export const RULES: RuleDefinition[] = [
 		off: true,
 	},
 ];
+
+RULES.push(
+	{
+		id: "metric_rule",
+		label: "Metric rules",
+		help: "Rules made on the Metrics page, each with its own threshold, time and severity. This switch and the channels apply to all of them.",
+		severity: "warning",
+		threshold: null,
+		minutes: null,
+	},
+	{
+		id: "metrics_endpoint",
+		label: "Metrics endpoint unreachable",
+		help: "An endpoint on the Metrics page cannot be read. Its metric rules wait until it answers again.",
+		severity: "warning",
+		threshold: null,
+		minutes: 5,
+	},
+);
 
 export const RULE = Object.fromEntries(RULES.map((r) => [r.id, r])) as Record<RuleId, RuleDefinition>;
 

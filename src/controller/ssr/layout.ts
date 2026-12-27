@@ -29,7 +29,7 @@ export interface TreeHost {
 	projects: { name: string; stackId: number | null; containers: { id: string; name: string; state: string }[] }[];
 }
 
-export type Section = "alerts" | "updates" | "backups" | "network" | "ups" | "audit" | "settings" | "accounts";
+export type Section = "alerts" | "updates" | "backups" | "network" | "metrics" | "ups" | "audit" | "settings" | "accounts";
 
 export interface ShellOptions {
 	title: string;
@@ -151,6 +151,7 @@ const ICONS = {
 	audit: "M5.5 3h6.5l3 3v11h-9.5zM8 9.5h5M8 12.5h5M8 15h3",
 	activity: "M2.5 10h3l2-5 3.5 10 2-5h4.5",
 	network: "M10 3v4M10 13v4M4.5 17v-2.5h11V17M10 7a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM3 17h3M14 17h3",
+	metrics: "M3.5 3.5v13h13M6.5 13l3-4 2.5 2.5 4-5.5",
 } as const;
 
 function icon(path: string): SafeHtml {
@@ -164,6 +165,7 @@ const SECTIONS: [Exclude<Section, "settings" | "accounts">, string, string][] = 
 	["updates", "/updates", "Updates"],
 	["backups", "/backups", "Backups"],
 	["network", "/network", "Network"],
+	["metrics", "/metrics", "Metrics"],
 	["ups", "/ups", "UPS"],
 	["audit", "/audit", "Audit log"],
 ];

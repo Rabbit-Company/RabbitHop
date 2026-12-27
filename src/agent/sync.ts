@@ -305,7 +305,7 @@ export interface SendInput {
 }
 
 /**
- * Sends each item. The first phase sends everything and keeps what it saw; the second sends what changed since then.
+ * Sends each item. The first phase sends everything and keeps what it saw. The second sends what changed since then.
  * Files that change while the first phase reads them are sent again by the second.
  */
 export async function sendItems(
@@ -614,7 +614,7 @@ export async function receive(runtime: SyncRuntime, session: string, stream: Rea
 	if (receiver.busy) throw new Error("The target is still writing other data of this transfer.");
 	receiver.busy = true;
 	touch(receiver);
-	// Only data sealed with this transfer's key can end it; anything else is turned away and the transfer goes on.
+	// Only data sealed with this transfer's key can end it. Anything else is turned away and the transfer goes on.
 	let authentic = false;
 	try {
 		const reader = stream.pipeThrough(decryptStream(receiver.key)).getReader();

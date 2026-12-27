@@ -69,7 +69,7 @@ describe("share backups through the controller and a real agent session", () => 
 		}))!;
 		const runtime = new RuntimeClient(fake.socket);
 		await runtime.connect();
-		// The share manager knows where the share is on this host; here it is a folder of the test.
+		// The share manager knows where the share is on this host. Here it is a folder of the test.
 		const shares = {
 			servedFolder: async (path: string) => (path === "/srv/tank/media" ? { path: folder, recycleDays: null } : null),
 		} as unknown as ShareManager;

@@ -77,7 +77,7 @@ export class NetworkChecks {
 
 	/**
 	 * Checks the hosts given, and the paths between each of them and every other host in `all`. With one host, that
-	 * is the paths to and from it; with every host, the whole grid.
+	 * is the paths to and from it. With every host, the whole grid.
 	 */
 	start(chosen: NetworkHost[], all: NetworkHost[]): Promise<void> {
 		if (this.running) throw new Error("Network checks are already running.");

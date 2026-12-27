@@ -146,7 +146,7 @@ export function accountPage(input: {
 		? html`<section class="panel recovery" role="status">
 				<h2>${input.link.kind === "invite" ? "Invite link" : "Reset link"}</h2>
 				<p>
-					Send this link to ${u.username}. It works once, until ${dateTime(input.link.expiresAt, false)}. It is shown only now; make a new one if it gets lost.
+					Send this link to ${u.username}. It works once, until ${dateTime(input.link.expiresAt, false)}. It is shown only now. Make a new one if it gets lost.
 				</p>
 				<div class="command">
 					<pre class="mono wrap" id="account-link">${input.link.url}</pre>

@@ -1,3 +1,4 @@
+import type { Discovery, Reading, ScrapeTarget } from "./scrape.ts";
 import type { FileList } from "./files.ts";
 import type { PowerConfig, PowerState } from "./ups.ts";
 import { isJobProgress, type JobProgress } from "./progress.ts";
@@ -311,6 +312,8 @@ export interface Methods {
 	/** Whether folders and files a transfer would restore are free on this host. */
 	"backup.paths": { params: { paths: string[] }; result: { paths: { path: string; state: PathState }[] } };
 	/** Whether this agent can send and receive direct transfers. */
+	"metrics.discover": { params: ScrapeTarget; result: Discovery };
+	"metrics.read": { params: ScrapeTarget & { keys: string[] }; result: Reading };
 	"net.ping": { params: Record<string, never>; result: { ok: true } };
 	"net.internet": { params: Record<string, never>; result: { checks: NetCheck[] } };
 	"net.controller": { params: Record<string, never>; result: { check: NetCheck } };
@@ -365,7 +368,7 @@ export interface Methods {
 	"disks.create": { params: import("./raid.ts").CreateArrayParams & { stream: string }; result: { ok: true } };
 	/** Unmounts, stops and wipes an array that does not hold the system. The stream's end carries a DeletedArray. */
 	"disks.delete": { params: import("./raid.ts").DeleteArrayParams & { stream: string }; result: { ok: true } };
-	/** Replaces, adds or removes a member of an array. Output streams; the end has no result. */
+	/** Replaces, adds or removes a member of an array. Output streams. The end has no result. */
 	"disks.member": { params: import("./raid.ts").MemberParams & { stream: string }; result: { ok: true } };
 	/** Assembles an array if needed, mounts it and makes it permanent. The stream's end carries an ImportedArray. */
 	"disks.import": { params: import("./raid.ts").ImportParams & { stream: string }; result: { ok: true } };

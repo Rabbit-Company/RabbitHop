@@ -74,7 +74,7 @@ export function firewallRoutes(app: Web<AppState>, hub: Hub, manager: FirewallMa
 			hostDefault: field(form, "host_default"),
 			containerDefault: field(form, "container_default"),
 			sshPort: field(form, "ssh_port"),
-			// The list is only in force when "only these" is picked; picking anyone clears it.
+			// The list is only in force when "only these" is picked. Picking anyone clears it.
 			sshAllow: field(form, "ssh_who") === "only" ? field(form, "ssh_allow").slice(0, 4000) : "",
 			sshRate: field(form, "ssh_rate"),
 			sshWho: field(form, "ssh_who") === "only" ? "only" : "anyone",

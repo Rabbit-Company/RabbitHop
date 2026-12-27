@@ -202,7 +202,7 @@ export function otherComposeFiles(source: string): string[] {
  * Rewrites the local paths a compose file reads for another host: bind mounts, env and label files, build contexts,
  * config and secret files, included and extended files. A path inside the stack folder becomes relative, so it follows
  * the stack to its new folder. A path outside it becomes what `place` says, or stays where it is. Paths that hold a
- * variable or `~` are left as they are. Comments and layout are kept; the text comes back unchanged when nothing moved.
+ * variable or `~` are left as they are. Comments and layout are kept. The text comes back unchanged when nothing moved.
  */
 export function relocateLocalPaths(source: string, directory: string, place: (path: string) => string | null): string {
 	const doc = parseDocument(source, { prettyErrors: false });

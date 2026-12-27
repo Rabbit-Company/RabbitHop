@@ -9,7 +9,7 @@ import { listAllStacks } from "../db/stacks.ts";
 import type { Hub } from "../hub.ts";
 import { logger } from "../lib/logger.ts";
 import { deliver, type Notice } from "./channels.ts";
-import { defaultSetting, RULE, type RuleId, type RuleSetting } from "./rules.ts";
+import { defaultSetting, RULE, type RuleId, type RuleSetting, type Severity } from "./rules.ts";
 import { setFiring } from "./state.ts";
 
 export interface Condition {
@@ -19,6 +19,9 @@ export interface Condition {
 	title: string;
 	detail: string | null;
 	link: string | null;
+	/** How long it must hold, for conditions that carry their own, such as metric rules. */
+	minutes?: number;
+	severity?: Severity;
 }
 
 /** Offline hosts are not reported until agents had time to reconnect after the controller started. */
@@ -239,7 +242,7 @@ export function conditions(input: {
 						hostId: host.id,
 						title: `${host.name}: the check of ${label} found ${mismatches} mismatched ${mismatches === 1 ? "block" : "blocks"}`,
 						detail:
-							"Run another check. If the count stays, look at the drives' health; on RAID 1 and 10 a small count can come from swap or files changed during the check.",
+							"Run another check. If the count stays, look at the drives' health. On RAID 1 and 10 a small count can come from swap or files changed during the check.",
 						link,
 					});
 			}
@@ -329,6 +332,14 @@ export function conditions(input: {
 export class Alerting {
 	/** Every UPS the controller reads, set once the watcher runs. */
 	upsStatus: () => UpsStatus[] = () => [];
+	/**
+	 * Conditions of the Metrics page, set once it runs. Targets in `unknown` have no fresh data: their alerts neither
+	 * open nor resolve.
+	 */
+	metricConditions: (link: (path: string) => string, now: number) => Promise<{ conditions: Condition[]; unknown: Set<string> }> = async () => ({
+		conditions: [],
+		unknown: new Set(),
+	});
 	private readonly since = new Map<string, number>();
 	private running = false;
 
@@ -369,13 +380,15 @@ export class Alerting {
 				trend: trendOf,
 				ups: this.upsStatus(),
 			});
+			const metrics = await this.metricConditions((p) => this.link(p), now);
+			for (const c of metrics.conditions) if ((settings.get(c.rule) ?? defaultSetting(c.rule)).enabled) current.push(c);
 			const seen = new Set<string>();
 			const active = new Map<string, Condition>();
 			for (const c of current) {
 				const key = `${c.rule}|${c.target}`;
 				seen.add(key);
 				if (!this.since.has(key)) this.since.set(key, now);
-				const minutes = settings.get(c.rule)?.minutes ?? RULE[c.rule].minutes ?? 0;
+				const minutes = c.minutes ?? settings.get(c.rule)?.minutes ?? RULE[c.rule].minutes ?? 0;
 				if (c.rule === "host_offline" || now - this.since.get(key)! >= minutes * 60_000) active.set(key, c);
 			}
 			for (const key of this.since.keys()) if (!seen.has(key)) this.since.delete(key);
@@ -392,7 +405,7 @@ export class Alerting {
 					rule: c.rule,
 					target: c.target,
 					hostId: c.hostId,
-					severity: RULE[c.rule].severity,
+					severity: c.severity ?? RULE[c.rule].severity,
 					title: c.title,
 					detail: c.detail,
 					link,
@@ -402,6 +415,7 @@ export class Alerting {
 			const hostIds = new Set(hosts.map((h) => h.id));
 			for (const a of firing) {
 				if (active.has(`${a.rule}|${a.target}`)) continue;
+				if (metrics.unknown.has(a.target) && settings.get(a.rule)?.enabled !== false) continue;
 				const hostGone = a.hostId !== null && !hostIds.has(a.hostId);
 				const enabled = settings.get(a.rule)?.enabled !== false;
 				const hostKnown = a.hostId === null || a.rule === "host_offline" || this.hub.isOnline(a.hostId);

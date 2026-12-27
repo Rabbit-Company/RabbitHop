@@ -307,6 +307,11 @@ describe("channels", () => {
 		expect(r.body).toContain("Gone.");
 		await deliver({ kind: "ntfy", server: http.url, topic: "servers", token: "" }, { ...notice, kind: "resolved" });
 		expect(http.received.at(-1)!.headers).toMatchObject({ priority: "default", tags: "white_check_mark", title: "[RabbitHop] Resolved: web-1 is offline" });
+		// Letters outside ASCII cannot go in a header as they are.
+		await deliver({ kind: "ntfy", server: http.url, topic: "servers", token: "" }, { ...notice, title: "Napake v trgovini \u010dez mejo" });
+		const title = http.received.at(-1)!.headers.title!;
+		expect(title).toStartWith("=?UTF-8?B?");
+		expect(Buffer.from(title.slice(10, -2), "base64").toString("utf8")).toBe("[RabbitHop] Alert: Napake v trgovini \u010dez mejo");
 	});
 
 	test("webhooks are signed with HMAC-SHA256 of the body", async () => {

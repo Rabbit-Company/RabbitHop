@@ -9,7 +9,7 @@ export type ShareLookup = (sharePath: string) => Promise<{ path: string; recycle
 
 /** Entries a listing shows at most, so a folder with a million files does not stall the page. */
 const MAX_ENTRIES = 5000;
-/** Uploads not finished after this long are left behind; their temporary files are removed on the next upload there. */
+/** Uploads not finished after this long are left behind. Their temporary files are removed on the next upload there. */
 const UPLOAD_PREFIX = ".dm-upload-";
 
 /**

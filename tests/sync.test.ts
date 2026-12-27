@@ -118,7 +118,7 @@ test("a later pass replaces a link on the target and never writes through it", a
 		writeFileSync(join(source, "inner", "two.txt"), "two");
 		await sendItems(runtime, transport, { ...s, phase: 2, items }, quiet);
 		expect(readdirSync(outside)).toEqual([]);
-		// The folder comes back with its own mode; what did not change is not sent again.
+		// The folder comes back with its own mode. What did not change is not sent again.
 		expect(tree(join(target, "inner"))).toEqual({ ".": "dir 751", "two.txt": "file 644 two" });
 		expect(readdirSync(target).some((name) => name.startsWith(".rabbithop-sync-"))).toBe(false);
 	} finally {

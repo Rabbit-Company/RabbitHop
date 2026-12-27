@@ -258,7 +258,7 @@ export class RaidManager {
 			mounted = true;
 			await this.updateInitramfs(push);
 			push(
-				`\nDone. ${kernel} is mounted at ${params.mountPoint}.${params.level === "raid0" ? "" : " Its first sync runs in the background; the array can be used meanwhile."}\n`,
+				`\nDone. ${kernel} is mounted at ${params.mountPoint}.${params.level === "raid0" ? "" : " Its first sync runs in the background. The array can be used meanwhile."}\n`,
 			);
 			return { device: kernel, name: params.name, uuid, level: params.level, filesystem: params.filesystem, mountPoint: params.mountPoint };
 		} catch (err) {
@@ -425,7 +425,7 @@ export class RaidManager {
 			if (params.action === "remove") {
 				const s = state(member);
 				if (!s.includes("faulty") && !s.includes("spare"))
-					throw new Error(`${member} is a working member. Only a faulty or spare member can be removed; replace a working one instead.`);
+					throw new Error(`${member} is a working member. Only a faulty or spare member can be removed. Replace a working one instead.`);
 				await this.run(push, ["mdadm", kernel, "--remove", `/dev/${member}`]);
 				if (existsSync(join(this.paths.dev, member))) {
 					await this.run(push, ["mdadm", "--zero-superblock", `/dev/${member}`], { allowFail: true });

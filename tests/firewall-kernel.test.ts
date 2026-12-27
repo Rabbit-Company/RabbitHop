@@ -27,7 +27,7 @@ import { createServer } from "node:net";
 createServer((s) => s.on("data", (d) => s.write(d))).listen({ host: "::", port: 22, ipv6Only: false }, () => console.error("listening"));
 `;
 
-/** Opens connections one after another and prints which got through; with "hold", keeps the first open across a rule change. */
+/** Opens connections one after another and prints which got through. With "hold", keeps the first open across a rule change. */
 const CLIENT = `
 import { createConnection } from "node:net";
 import { existsSync, writeFileSync } from "node:fs";

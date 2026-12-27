@@ -493,7 +493,7 @@ function noteFor(key: string, spec: ChartData, memLimit: number | null, filesyst
 }
 
 /** Two series get a legend with a line key each. One series is named by the chart title. */
-function legend(figure: HTMLElement, spec: ChartData): void {
+export function legend(figure: HTMLElement, spec: ChartData): void {
 	let box = figure.querySelector<HTMLElement>(".chart-legend");
 	if (spec.series.length < 2) {
 		box?.remove();

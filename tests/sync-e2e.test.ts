@@ -154,7 +154,7 @@ describe("direct transfers between two real agent sessions", () => {
 		const token = crypto.randomUUID() + crypto.randomUUID();
 		const listen = await hub.request(hosts[1]!, "net.listen", { id, token });
 		try {
-			// The listener takes every address of the host; loopback reaches it here, as another host's address would.
+			// The listener takes every address of the host. Loopback reaches it here, as another host's address would.
 			const result = await hub.request(hosts[0]!, "net.probe", { id, token, urls: [`http://127.0.0.1:${listen.port}`] }, 45_000);
 			expect(result).toMatchObject({ ok: true, url: `http://127.0.0.1:${listen.port}`, error: null });
 			expect(result.mbps).toBeGreaterThan(0);

@@ -10,7 +10,7 @@ export function counter(onBytes: (count: number) => void): TransformStream<Uint8
 
 /**
  * The size of folders and files as `du` counts it, for a progress estimate. It runs beside the job and is never waited
- * for; null when `du` is missing or prints nothing it can read.
+ * for. It gives null when `du` is missing or prints nothing it can read.
  */
 export async function measure(paths: string[]): Promise<number | null> {
 	if (paths.length === 0) return 0;

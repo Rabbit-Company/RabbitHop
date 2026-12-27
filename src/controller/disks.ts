@@ -43,7 +43,7 @@ function isCreated(value: unknown): value is CreatedArray {
 }
 
 /**
- * Creating and deleting RAID arrays. One operation per host at a time; its
+ * Creating and deleting RAID arrays. One operation per host at a time. Its
  * output goes to `disks:{hostId}` while it runs and the last one is kept.
  */
 export class DiskOperations {

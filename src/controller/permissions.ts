@@ -78,6 +78,9 @@ const RULES: [Method, RegExp, Rule][] = [
 	["GET", /^\/backups\/destinations\/(\d+|new)$/, { level: "admin" }],
 	["GET", /^\/alerts\/channels\/(\d+|new)$/, { level: "admin" }],
 	["GET", /^\/ups\/\d+\/edit$/, { level: "admin" }],
+	// Endpoints hold addresses and sign in secrets. Boards are for everyone, building them is for admins.
+	["GET", /^\/metrics\/(endpoints|alerts)(\/.*)?$/, { level: "admin" }],
+	["GET", /^\/metrics\/boards\/(new|\d+\/(edit|export\.json|panels(\/.*)?))$/, { level: "admin" }],
 
 	// UPS units power many hosts at once.
 	["GET", /^\/ups(\/.*)?$/, { level: "view", wide: true }],
@@ -154,7 +157,7 @@ export function requireHost(hostId: number): void {
 
 /**
  * Checks every request before it reaches its route, so a new route is closed to viewers until a rule opens it.
- * Visitors pass on; the routes send them to sign in.
+ * Visitors pass on. The routes send them to sign in.
  */
 export function permissions(): AppMiddleware {
 	return async (ctx, next) => {
@@ -187,8 +190,8 @@ const JOB_TOPIC = /^(deploy|backup|task|move|transfer|sharebackup|sharetask):(\d
 
 /** Whether a live socket may follow a topic. The topic of every host's metrics is only for accounts that see every host. */
 export async function mayWatch(access: Access, topic: string): Promise<boolean> {
-	// These topics only say something changed; each account fetches again the part it may see.
-	if (topic === "hosts" || topic === "alerts" || topic === "activity" || topic === "network") return true;
+	// These topics only say something changed. Each account fetches again the part it may see.
+	if (topic === "hosts" || topic === "alerts" || topic === "activity" || topic === "network" || topic === "openmetrics") return true;
 	if (topic === "metrics") return access.allHosts;
 	const host = HOST_TOPIC.exec(topic);
 	if (host) return canSeeHost(access, Number(host[2]));
@@ -210,7 +213,7 @@ function denied(access: Access, method: string, path: string): boolean {
 
 /**
  * Marks the links and forms of a page that this request's account cannot use, by the same rules the server checks,
- * so buttons for changes it may not make are hidden. The server still refuses them; this only keeps pages honest.
+ * so buttons for changes it may not make are hidden. The server still refuses them. This only keeps pages honest.
  */
 export function markDenied(page: string): string {
 	const access = currentAccess();
@@ -235,7 +238,7 @@ export function seesAllHosts(): boolean {
 	return !access || access.allHosts;
 }
 
-/** Alerts of a host follow the host; the controller's own alerts are for accounts that see every host. */
+/** Alerts of a host follow the host. The controller's own alerts are for accounts that see every host. */
 export function seesAlert(hostId: number | null): boolean {
 	const access = currentAccess();
 	if (!access || access.allHosts) return true;

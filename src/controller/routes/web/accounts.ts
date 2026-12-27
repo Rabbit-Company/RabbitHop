@@ -72,7 +72,7 @@ export function accountsRoutes(app: Web<AppState>, hub: Hub): void {
 		return page(shell({ ...options, section: "accounts", auth, tree, flash: options.flash === undefined ? popFlash(auth) : options.flash }, content), status);
 	}
 
-	/** The permission check closes these pages to everyone but admins already; this keeps each route safe on its own. */
+	/** The permission check closes these pages to everyone but admins already. This keeps each route safe on its own. */
 	async function admin(ctx: AppContext): Promise<Auth | Response> {
 		const auth = await requireAuth(ctx);
 		if (auth instanceof Response) return auth;

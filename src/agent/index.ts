@@ -82,7 +82,7 @@ async function run(): Promise<void> {
 	collector.start();
 	const raid = new RaidManager();
 	const shares = new ShareManager();
-	/** Deleted files in recycle bins expire; checked a few minutes after start and then every 6 hours. */
+	/** Deleted files in recycle bins expire. Checked a few minutes after start and then every 6 hours. */
 	const emptyBins = () => void shares.emptyRecycleBins(log.warn).catch((err: Error) => log.warn(`Emptying recycle bins failed: ${err.message}`));
 	setTimeout(emptyBins, 5 * 60_000).unref?.();
 	setInterval(emptyBins, 6 * 3_600_000).unref?.();

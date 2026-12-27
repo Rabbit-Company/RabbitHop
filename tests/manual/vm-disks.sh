@@ -32,8 +32,8 @@
 #      "Software RAID rebuilding" alert fires and resolves.
 #   3. Add a spare, then `fail` a member: the array rebuilds onto the spare.
 #   4. `mismatch` the RAID 1 and start a check from its page: the check alert fires.
-#   5. `forget` an array: it shows under "Arrays to set up"; import it, then reboot.
-#   6. Delete both arrays; the disks show as free again.
+#   5. `forget` an array: it shows under "Arrays to set up". Import it, then reboot.
+#   6. Delete both arrays. The disks show as free again.
 #   7. Create a RAID 1 again and `apt install samba nfs-kernel-server`. Turn on File
 #      sharing, add the share user alice and a share media on the array, with alice
 #      read and write over SMB and 127.0.0.1 over NFS. `smb-test media alice` and
@@ -54,7 +54,7 @@ die() {
 }
 
 disposable() {
-	[[ "${DM_DISPOSABLE:-}" == 1 ]] || die "this changes disks; run it in a throwaway VM with DM_DISPOSABLE=1"
+	[[ "${DM_DISPOSABLE:-}" == 1 ]] || die "this changes disks. Run it in a throwaway VM with DM_DISPOSABLE=1"
 	[[ $EUID -eq 0 ]] || die "run as root"
 }
 
@@ -140,7 +140,7 @@ forget)
 		[[ -f $conf ]] && sed -i "/UUID=$uuid/Id" "$conf"
 	done
 	systemctl daemon-reload
-	echo "Stopped $name and removed it from fstab and mdadm.conf; it should show under Arrays to set up within 5 minutes."
+	echo "Stopped $name and removed it from fstab and mdadm.conf. It should show under Arrays to set up within 5 minutes."
 	;;
 mismatch)
 	disposable
@@ -152,7 +152,7 @@ mismatch)
 	[[ -n $offset ]] || die "cannot read the data offset of $member"
 	# 1 MiB of junk 64 MiB into the data area, behind the filesystem's back.
 	dd if=/dev/urandom of="$member" bs=512 seek=$((offset + 131072)) count=2048 conv=notrunc,fsync status=none
-	echo "Wrote junk to $member; start a check from the array's page."
+	echo "Wrote junk to $member. Start a check from the array's page."
 	;;
 reset)
 	disposable

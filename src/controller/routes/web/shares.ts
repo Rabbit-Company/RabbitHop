@@ -493,7 +493,7 @@ export function shareRoutes(app: Web<AppState>, hub: Hub, ops: ShareOperations):
 			await ops.giveToOwner(s.host, share, user(s.auth, ctx));
 			flash(s.auth, {
 				kind: "ok",
-				text: `Giving ${share.path} and everything in it to ${share.owner}. A big folder takes a while; it runs on in the background.`,
+				text: `Giving ${share.path} and everything in it to ${share.owner}. A big folder takes a while. It runs on in the background.`,
 			});
 		} catch (err) {
 			flash(s.auth, { kind: "error", text: (err as Error).message });

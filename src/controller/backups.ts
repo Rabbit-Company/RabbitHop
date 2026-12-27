@@ -101,7 +101,7 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 
 /**
  * Plans where a stack's folders and files go on the new host. Those inside the stack folder follow it there. Those outside
- * stay at the same path unless `requested` names a new one; folders inside one that moves move with it, and the compose
+ * stay at the same path unless `requested` names a new one. Folders inside one that moves move with it, and the compose
  * file is rewritten to match.
  */
 export function planLocalPaths(items: LocalItem[], directory: string, compose: string, env: string, requested: Record<string, string>): LocalPlan {
@@ -366,7 +366,7 @@ export class Backups {
 
 	/**
 	 * Moves a stack to another host, directly between the hosts or, with a destination, through a fresh backup. A direct
-	 * move copies while the source runs and stops it only to send what changed; a move through a backup stops it first.
+	 * move copies while the source runs and stops it only to send what changed. A move through a backup stops it first.
 	 * Once the target is healthy, the source containers are removed unless `keepSource` asks to leave them stopped for a
 	 * manual check. Volumes and files on the old host always stay.
 	 */

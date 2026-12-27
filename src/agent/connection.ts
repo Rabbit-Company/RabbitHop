@@ -33,6 +33,7 @@ import { checkRestorePaths, deleteBackup, listItems, restoreBackup, runBackup, t
 import { backupFolder, browseSnapshot, ownerOf, pruneRepo, restoreFolder, safeRelative, verifySnapshot } from "./backup/repo.ts";
 import type { BackupItem, BackupMode, DestinationConfig, Listener, SyncSourceItem, SyncTargetItem } from "../shared/protocol.ts";
 import type { JobProgress } from "../shared/progress.ts";
+import { discover, read, type ScrapeTarget } from "../shared/scrape.ts";
 import { closeListener, controllerCheck, internetChecks, openListener, probe } from "./net.ts";
 import { chooseTransport, closeReceiver, forgetSent, openReceiver, receive, relayStream, sendItems } from "./sync.ts";
 import { hostname } from "node:os";
@@ -64,6 +65,18 @@ interface OpenConsole {
 	handle: ConsoleHandle | null;
 	idle: ReturnType<typeof setTimeout> | null;
 	closed: boolean;
+}
+
+/** An endpoint to read, as the controller sent it, with only the fields a fetch uses. */
+function scrapeTarget(params: Record<string, unknown>): ScrapeTarget {
+	const raw = (typeof params.auth === "object" && params.auth !== null ? params.auth : {}) as Record<string, unknown>;
+	const auth: ScrapeTarget["auth"] =
+		raw.kind === "bearer"
+			? { kind: "bearer", token: String(raw.token ?? "") }
+			: raw.kind === "basic"
+				? { kind: "basic", user: String(raw.user ?? ""), password: String(raw.password ?? "") }
+				: { kind: "none" };
+	return { url: String(params.url ?? ""), auth, insecure: params.insecure === true, timeoutMs: Number(params.timeoutMs) || 10_000 };
 }
 
 /** The agent runs only rules it can parse itself, so a policy is checked again here instead of trusted as sent. */
@@ -181,7 +194,7 @@ export class AgentSession {
 
 	/**
 	 * Runs one job on a share's backup folder at a time. The controller has its own lock, but it lets go when the agent
-	 * drops off while the job goes on here; a deletion started then must not remove pieces a running backup still adds.
+	 * drops off while the job goes on here. A deletion started then must not remove pieces a running backup still adds.
 	 */
 	private repoJob(repo: string, stream: string, task: (push: (text: string) => void, progress: (progress: JobProgress) => void) => Promise<unknown>): void {
 		if (this.repoJobs.has(repo)) throw new Error("A backup, restore or check of this share is still running on the host. Try again when it ends.");
@@ -446,6 +459,13 @@ export class AgentSession {
 				if (!Array.isArray(paths) || paths.length > 500 || paths.some((path) => typeof path !== "string" || path.length > 4096)) throw new Error("Bad paths.");
 				return { paths: await checkRestorePaths(paths as string[]) } satisfies Methods["backup.paths"]["result"];
 			}
+			case "metrics.discover":
+				return (await discover(scrapeTarget(params))) satisfies Methods["metrics.discover"]["result"];
+			case "metrics.read":
+				return (await read(
+					scrapeTarget(params),
+					(Array.isArray(params.keys) ? params.keys : []).slice(0, 1000).map(String),
+				)) satisfies Methods["metrics.read"]["result"];
 			case "net.ping":
 				return { ok: true } satisfies Methods["net.ping"]["result"];
 			case "net.internet":
@@ -730,7 +750,7 @@ export class AgentSession {
 				const kind = params.kind === "long" ? "long" : "short";
 				if (!/^\/dev\/(sd[a-z]+|nvme\d+)$/.test(device)) throw new Error("Not a drive this agent tests.");
 				const result = await execCommand(["smartctl", "-t", kind, device], { timeoutMs: 60_000 });
-				// smartctl sets bit 2 of its exit code when a command failed; the rest are health notes.
+				// smartctl sets bit 2 of its exit code when a command failed. The rest are health notes.
 				if (result.code & 0b111) throw new Error(`smartctl could not start the test: ${result.output.trim().split("\n").slice(-2).join(" ")}`);
 				this.refreshStorage();
 				return { ok: true };
@@ -819,7 +839,7 @@ export class AgentSession {
 			this.send({ type: "stream.progress", stream, progress: heldProgress });
 			heldProgress = null;
 		};
-		// At most one report a second; the latest one wins. One after a quiet second goes at once, so a job that ends
+		// At most one report a second. The latest one wins. One after a quiet second goes at once, so a job that ends
 		// sooner than a timer still reports where it started.
 		const progress = (value: JobProgress) => {
 			heldProgress = value;

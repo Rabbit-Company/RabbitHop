@@ -62,7 +62,7 @@ export function networkRoutes(app: Web<AppState>, hub: Hub, network: NetworkChec
 			return redirect("/network");
 		}
 		try {
-			// The checks go on after this answer; the page fills in as results come.
+			// The checks go on after this answer. The page fills in as results come.
 			void network.start(chosen, all).catch(() => {});
 		} catch (err) {
 			flash(auth, { kind: "error", text: (err as Error).message });

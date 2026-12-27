@@ -33,7 +33,7 @@ const TIMESTAMP = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} /;
 
 /**
  * Every job that runs or ran lately, for the activity menu in the header and the progress bars on job pages. Jobs
- * report their steps and progress here as they go; browsers hear that the list changed and fetch the part they may see.
+ * report their steps and progress here as they go. Browsers hear that the list changed and fetch the part they may see.
  */
 export class Activities {
 	private readonly entries = new Map<string, Activity>();
@@ -72,7 +72,7 @@ export class Activities {
 		if (!entry || entry.status !== "running") return;
 		const now = Date.now();
 		const last = this.samples.get(key);
-		// Counts go on across the parts of a job; a new count, such as the restore after its check, starts the rate again.
+		// Counts go on across the parts of a job. A new count, such as the restore after its check, starts the rate again.
 		const sameKind = entry.progress?.unit === progress.unit;
 		if (last && sameKind && now - last.at >= 500 && progress.done >= last.done) {
 			const current = ((progress.done - last.done) * 1000) / (now - last.at);

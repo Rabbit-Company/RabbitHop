@@ -98,6 +98,21 @@ const LEVELS = `
 	GET /invite/:token public
 	GET /login public
 	GET /login/2fa public
+	GET /metrics view
+	GET /metrics/alerts admin
+	GET /metrics/alerts/:aid admin
+	GET /metrics/alerts/new admin
+	GET /metrics/boards/:bid view
+	GET /metrics/boards/:bid/data.json view
+	GET /metrics/boards/:bid/edit admin
+	GET /metrics/boards/:bid/export.json admin
+	GET /metrics/boards/:bid/panels/:pid admin
+	GET /metrics/boards/:bid/panels/new admin
+	GET /metrics/boards/new admin
+	GET /metrics/endpoints admin
+	GET /metrics/endpoints/:eid admin
+	GET /metrics/endpoints/:eid/edit admin
+	GET /metrics/endpoints/new admin
 	GET /network view
 	GET /registries admin
 	GET /settings view
@@ -192,6 +207,21 @@ const LEVELS = `
 	POST /login public
 	POST /login/2fa public
 	POST /logout public
+	POST /metrics/alerts admin
+	POST /metrics/alerts/:aid admin
+	POST /metrics/alerts/:aid/delete admin
+	POST /metrics/boards admin
+	POST /metrics/boards/:bid admin
+	POST /metrics/boards/:bid/delete admin
+	POST /metrics/boards/:bid/panels admin
+	POST /metrics/boards/:bid/panels/:pid admin
+	POST /metrics/boards/:bid/panels/:pid/delete admin
+	POST /metrics/boards/:bid/panels/:pid/move admin
+	POST /metrics/boards/import admin
+	POST /metrics/endpoints admin
+	POST /metrics/endpoints/:eid admin
+	POST /metrics/endpoints/:eid/delete admin
+	POST /metrics/endpoints/:eid/series admin
 	POST /network/check operate
 	POST /registries admin
 	POST /registries/:rid/delete admin

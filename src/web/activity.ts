@@ -71,7 +71,7 @@ function toast(item: HTMLElement): void {
 }
 
 /**
- * The activity menu in the header, and the activity page. The server only says the list changed; the list is fetched
+ * The activity menu in the header, and the activity page. The server only says the list changed. The list is fetched
  * again, so every account sees just the jobs on hosts it may see, drawn by the same code as the first page.
  */
 export function activityCenter(): { message(m: ActivityMessage): void; opened(): void } | null {

@@ -289,7 +289,7 @@ export function renderRules(policy: FirewallPolicy): string {
 	const allow = ssh > 0 ? (policy.sshAllow ?? []) : [];
 	const rate = ssh > 0 ? (policy.sshRate ?? 0) : 0;
 	// Only the packet that opens a connection is judged. Where nothing tracked connections before this table, an open
-	// session looks new at its next packet; letting it on keeps it connected, and no one gets in without a SYN.
+	// session looks new at its next packet. Letting it on keeps it connected, and no one gets in without a SYN.
 	const opening = "tcp flags & (fin | syn | rst | ack) == syn";
 	if (rate > 0) {
 		// One meter per address that forgets it after two quiet minutes.

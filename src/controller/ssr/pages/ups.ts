@@ -340,7 +340,7 @@ export function upsDetailPage(input: {
 				hint && hint.dropPercent >= 20
 					? html`<p class="warn-text">
 							At full charge and the same load, the UPS now expects about ${hint.dropPercent}% less runtime than in its first weeks here (since
-							${dateTime(hint.since * 1000).slice(0, 10)}). The battery may be wearing out; most last 3 to 5 years.
+							${dateTime(hint.since * 1000).slice(0, 10)}). The battery may be wearing out. Most last 3 to 5 years.
 						</p>`
 					: hint
 						? html`<p class="muted small">

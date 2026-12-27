@@ -192,7 +192,7 @@ export function diskOfMember(member: string, disks: string[]): string | null {
 
 /**
  * The smallest disk that can stand in for a member on the given disk. A copied partition table ends
- * TAIL_RESERVE_BYTES before the end of the disk, so a disk that much smaller still fits; a whole-disk
+ * TAIL_RESERVE_BYTES before the end of the disk, so a disk that much smaller still fits. A whole-disk
  * member needs a disk at least as large.
  */
 export function minimumReplacement(sourceDiskBytes: number, wholeDisk: boolean): number {

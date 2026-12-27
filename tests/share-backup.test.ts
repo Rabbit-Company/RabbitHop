@@ -218,7 +218,7 @@ describe("an incremental share backup to a folder", () => {
 		const [older] = await listSnapshots(store, repo);
 		const result = await pruneRepo({ destination, key, repo, remove: [older!] }, () => {});
 		expect(result.snapshots).toBe(1);
-		// Only the first piece of the old beach.jpg went; the new one shares its other two.
+		// Only the first piece of the old beach.jpg went. The new one shares its other two.
 		expect(result.chunks).toBe(1);
 		expect((await store.keys(`${repo}/chunks/`)).length).toBe(before - 1);
 		const target = join(work, "restore-after-prune");

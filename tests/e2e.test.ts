@@ -378,4 +378,31 @@ describe("agent and controller over a real socket", () => {
 		expect(await status("/ws", { Origin: "https://evil.test", Cookie: user.cookie })).toBe(403);
 		expect(await status("/hosts", { Cookie: user.cookie })).toBe(404);
 	});
+	test("the agent reads metric endpoints that only listen on its host", async () => {
+		let auth = "";
+		const exporter = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch: (req) => {
+				auth = req.headers.get("authorization") ?? "";
+				return new Response('# TYPE served_total counter\nserved_total{path="/"} 41\n# TYPE threads gauge\nthreads 8\n', {
+					headers: { "Content-Type": "text/plain; version=0.0.4" },
+				});
+			},
+		});
+		try {
+			const target = { url: `http://127.0.0.1:${exporter.port}/metrics`, auth: { kind: "bearer" as const, token: "s3cret" }, insecure: false, timeoutMs: 5000 };
+			const found = await hub.request(hostId, "metrics.discover", target);
+			expect(found.families.map((f) => [f.name, f.type, f.series.map((s) => s.key)])).toEqual([
+				["served_total", "counter", ['served_total{path="/"}']],
+				["threads", "gauge", ["threads"]],
+			]);
+			expect(auth).toBe("Bearer s3cret");
+			const reading = await hub.request(hostId, "metrics.read", { ...target, keys: ["threads", "missing"] });
+			expect(reading.values).toEqual({ threads: 8 });
+			await expect(hub.request(hostId, "metrics.read", { ...target, url: "file:///etc/passwd", keys: [] })).rejects.toThrow("http");
+		} finally {
+			await exporter.stop(true);
+		}
+	});
 });

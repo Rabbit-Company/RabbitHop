@@ -1,6 +1,6 @@
 {
 	"name": "rabbithop",
-	"version": "1.4.0",
+	"version": "1.5.0",
 	"packageManager": "bun@1.5.0",
 	"description": "Manage Docker and Podman hosts from one web interface: monitoring, compose stacks, image updates, encrypted backups, transfers, alerts and firewall",
 	"type": "module",
@@ -36,12 +36,13 @@
 		"chart.js": "^4.6.4",
 		"chartjs-plugin-zoom": "^3.0.2",
 		"codemirror": "^6.0.2",
-		"nodemailer": "^11.1.0",
+		"nodemailer": "^11.4.1",
 		"yaml": "^2.9.1"
 	},
 	"devDependencies": {
 		"@electric-sql/pglite": "^0.6.4",
 		"@electric-sql/pglite-socket": "^0.3.5",
+		"@rabbit-company/openmetrics-client": "^2.0.1",
 		"@types/bun": "^1.5.0",
 		"@types/nodemailer": "^8.0.2"
 	}

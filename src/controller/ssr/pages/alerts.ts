@@ -96,7 +96,7 @@ export function alertsPage(input: { firing: Alert[]; recent: Alert[]; channels: 
 						</div>`
 			}
 		</section>
-		<section class="group">
+		<section class="group" id="rules">
 			<h2 class="group-title">Rules</h2>
 			<form method="post" action="/alerts/rules" class="stack">
 				<input type="hidden" name="_csrf" value="${input.csrf}" />

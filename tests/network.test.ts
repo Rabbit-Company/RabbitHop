@@ -117,7 +117,7 @@ describe("network checks", () => {
 		expect(checks.path(1, 4)).toBeNull();
 		expect(checks.path(1, 1)).toBeNull();
 		expect(published.filter((topic) => topic === "network").length).toBeGreaterThan(5);
-		// Every account may follow "network", so it only ever says something changed; the output, which names every
+		// Every account may follow "network", so it only ever says something changed. The output, which names every
 		// host and address, goes to a topic no browser may follow.
 		for (const [topic, data] of sent.filter(([topic]) => topic === "network")) expect(JSON.parse(data)).toEqual({ type: "changed", topic: "network" });
 		expect(sent.some(([topic, data]) => topic === NETWORK_JOB && data.includes("127.0.0.1"))).toBe(true);

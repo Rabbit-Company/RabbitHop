@@ -11,6 +11,7 @@ import { dockerTime, LogTimeFormatter } from "./log-time.ts";
 import { firewallEditor } from "./firewall.ts";
 import { uploadForms } from "./upload.ts";
 import { upsCharts } from "./ups-charts.ts";
+import { openMetrics } from "./openmetrics.ts";
 
 type Incoming =
 	| { type: "auth.ok" }
@@ -96,7 +97,8 @@ class Live {
 		if (this.refreshing) return this.scheduleRefresh();
 		this.refreshing = true;
 		try {
-			const response = await fetch(location.href, { headers: { Accept: "text/html" }, credentials: "same-origin" });
+			// The header lets a page skip slow work that only feeds parts a refresh does not swap.
+			const response = await fetch(location.href, { headers: { Accept: "text/html", "X-Live-Refresh": "1" }, credentials: "same-origin" });
 			if (!response.ok || response.redirected) return;
 			const doc = new DOMParser().parseFromString(await response.text(), "text/html");
 			const active = document.activeElement;
@@ -468,6 +470,7 @@ function main(): void {
 	countdowns();
 	uploadForms();
 	upsCharts();
+	openMetrics();
 	firewallEditor();
 	const topics = (document.body.dataset.watch ?? "").split(" ").filter((t) => t.length > 0);
 	if (topics.length === 0 && !document.querySelector("[data-logs]")) return;

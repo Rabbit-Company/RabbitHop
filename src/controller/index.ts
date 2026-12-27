@@ -56,6 +56,9 @@ import type { AppMiddleware, AppState } from "./types.ts";
 import { ScheduledRuns } from "./schedules.ts";
 import { SelfTests, sendSpindownOnHello } from "./self-tests.ts";
 import { UpsWatcher } from "./ups.ts";
+import { OpenMetrics } from "./openmetrics.ts";
+import { OpenMetricsStore } from "./db/openmetrics.ts";
+import { openmetricsRoutes } from "./routes/web/openmetrics.ts";
 import { ReleaseCheck } from "./release.ts";
 import { displayScope } from "./display.ts";
 import { permissions } from "./permissions.ts";
@@ -161,6 +164,7 @@ export function createApp(
 	ups: UpsWatcher = new UpsWatcher(hub),
 	shareBackups: ShareBackups = new ShareBackups(hub),
 	network: NetworkChecks = new NetworkChecks(hub, (topic, data) => hub.publish(topic, data)),
+	openMetrics: OpenMetrics = new OpenMetrics(hub, new OpenMetricsStore(config.metrics), (topic, data) => hub.publish(topic, data)),
 ): Web<AppState> {
 	firewall.onReverted = (hostId, detail) => void alerting.firewallReverted(hostId, detail).catch(() => {});
 	connectAlerts(alerting, deployments, backups, updates, shareBackups);
@@ -189,7 +193,11 @@ export function createApp(
 	/** File uploads stream through to the agent piece by piece and have their own limit. */
 	const isUpload = (ctx: { req: Request }) =>
 		/^\/(hosts\/\d+\/shares\/\d+\/files\/upload|api\/agent\/relay\/[^/]+\/\d+\/\d+)$/.test(new URL(ctx.req.url).pathname);
-	app.use(bodyLimit<AppState>({ maxSize: "64kb", skip: (ctx) => ctx.req.method === "GET" || ctx.req.method === "HEAD" || isUpload(ctx) }));
+	/** The series picker sends every ticked series by name, and names with many labels are long. So can an imported board. */
+	const isSeriesPick = (ctx: { req: Request }) => /^\/metrics\/(endpoints\/\d+\/series|boards\/import)$/.test(new URL(ctx.req.url).pathname);
+	const reads = (ctx: { req: Request }) => ctx.req.method === "GET" || ctx.req.method === "HEAD";
+	app.use(bodyLimit<AppState>({ maxSize: "64kb", skip: (ctx) => reads(ctx) || isUpload(ctx) || isSeriesPick(ctx) }));
+	app.use(bodyLimit<AppState>({ maxSize: "2mb", skip: (ctx) => reads(ctx) || !isSeriesPick(ctx) }));
 	const posts = (windowMs: number, max: number) =>
 		rateLimit<AppState>({
 			windowMs,
@@ -204,13 +212,13 @@ export function createApp(
 	app.use("/settings/password", posts(600_000, 10));
 	app.use("/settings/authenticator", posts(600_000, 10));
 	app.use("/api/agent/enroll", posts(600_000, 30));
-	/** An invite link is long and random; the limit keeps a shared link from being hammered with codes. */
+	/** An invite link is long and random. The limit keeps a shared link from being hammered with codes. */
 	const invitePosts = posts(600_000, 20);
 	app.use((ctx, next) => (/^\/invite\//.test(new URL(ctx.req.url).pathname) ? invitePosts(ctx, next) : next()));
 	/** Disk changes take an authenticator code, so guessing is slowed down like at sign in. */
 	const diskPosts = posts(600_000, 20);
 	app.use((ctx, next) => (/^\/hosts\/\d+\/disks\//.test(new URL(ctx.req.url).pathname) ? diskPosts(ctx, next) : next()));
-	/** Turning file sharing on takes a code too; shares change often, so the limit is wider. */
+	/** Turning file sharing on takes a code too. Shares change often, so the limit is wider. */
 	const sharePosts = posts(600_000, 60);
 	/** Uploading or deleting files one by one adds up quickly, so the file browser has a wider limit of its own. */
 	const filePosts = posts(600_000, 1000);
@@ -246,6 +254,7 @@ export function createApp(
 	fileRoutes(app, hub);
 	hostRoutes(app, hub, updates, firewall, system, shares, ups);
 	networkRoutes(app, hub, network);
+	openmetricsRoutes(app, hub, openMetrics);
 
 	app.onNotFound((ctx) => {
 		if (wantsJson(ctx.req)) return ctx.json({ error: "not_found", message: "Unknown endpoint." }, 404);
@@ -278,7 +287,24 @@ if (import.meta.main) {
 	setFiring((await firingAlerts()).map((a) => a.hostId));
 	const upsWatcher = new UpsWatcher(hub);
 	const shareBackups = new ShareBackups(hub);
-	const app = createApp(hub, deployments, updates, backups, alerting, undefined, undefined, scheduledRuns, undefined, undefined, upsWatcher, shareBackups);
+	const metricStore = new OpenMetricsStore(config.metrics);
+	const openMetrics = new OpenMetrics(hub, metricStore, (topic, data) => hub.publish(topic, data));
+	const app = createApp(
+		hub,
+		deployments,
+		updates,
+		backups,
+		alerting,
+		undefined,
+		undefined,
+		scheduledRuns,
+		undefined,
+		undefined,
+		upsWatcher,
+		shareBackups,
+		undefined,
+		openMetrics,
+	);
 	server = await app.listen({
 		port: config.server.port,
 		hostname: config.server.hostname,
@@ -294,6 +320,8 @@ if (import.meta.main) {
 	sendSpindownOnHello(hub);
 	upsWatcher.start();
 	alerting.upsStatus = () => upsWatcher.list();
+	alerting.metricConditions = (link, now) => openMetrics.alertConditions(link, now);
+	void openMetrics.start().catch(failed("Starting metric endpoints"));
 	const releases = new ReleaseCheck();
 	releases.onNewer = (release) =>
 		void alerting.controllerRelease(release, VERSION).catch((err: Error) => logger.warn(`Alert for a new release failed: ${err.message}`));
@@ -315,6 +343,11 @@ if (import.meta.main) {
 		setInterval(() => void store.flush().catch(failed("Writing metrics")), 2000),
 		setInterval(() => void store.rollup().catch(failed("Metrics rollup")), 60_000),
 		setInterval(() => void store.prune().catch(failed("Metrics cleanup")), 3_600_000),
+		setInterval(() => void metricStore.flush().catch(failed("Writing endpoint metrics")), 2000),
+		setInterval(() => void metricStore.rollup().catch(failed("Endpoint metrics rollup")), 60_000),
+		setInterval(() => void metricStore.prune().catch(failed("Endpoint metrics cleanup")), 3_600_000),
+		// Removing a host removes the endpoints it read, which this notices.
+		setInterval(() => void openMetrics.reload().catch(failed("Reloading metric endpoints")), 60_000),
 		setInterval(() => void backups.tick().catch(failed("Scheduled backups")), 60_000),
 		setInterval(() => void shareBackups.tick().catch(failed("Scheduled share backups")), 60_000),
 		setInterval(() => void alerting.evaluate().catch(failed("Alert check")), 30_000),
@@ -336,7 +369,9 @@ if (import.meta.main) {
 		selfTests.stop();
 		upsWatcher.stop();
 		scheduledRuns.stop();
+		openMetrics.stop();
 		await store.flush().catch(() => {});
+		await metricStore.flush().catch(() => {});
 		await (server as unknown as { stop(): Promise<void> }).stop();
 		await disconnect();
 		process.exit(0);

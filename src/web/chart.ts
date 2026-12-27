@@ -6,8 +6,36 @@ import { compactBits, compactBytes, ticks } from "../shared/units.ts";
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, Filler, Tooltip, zoomPlugin);
 
-/** Values are bytes for every kind but percent and minutes. A bitrate chart reads them as bits per second. */
-export type ChartKind = "percent" | "bytes" | "rate" | "bitrate" | "minutes";
+/**
+ * Values are bytes for bytes, rate and bitrate. A bitrate chart reads them as bits per second. Number and persec are
+ * plain counts, seconds a duration.
+ */
+export type ChartKind = "percent" | "bytes" | "rate" | "bitrate" | "minutes" | "number" | "persec" | "seconds";
+
+/** Kinds whose scale counts in plain numbers rather than bytes. */
+const PLAIN = new Set<ChartKind>(["percent", "minutes", "number", "persec", "seconds"]);
+
+const SI = ["", "k", "M", "G", "T", "P"];
+
+/** A count such as 1.5k or 12M, for axis labels. */
+export function compactNumber(v: number): string {
+	if (v === 0) return "0";
+	const size = Math.abs(v);
+	if (size < 1) return String(Number(v.toPrecision(2)));
+	const exp = Math.max(0, Math.min(SI.length - 1, Math.floor(Math.log10(size) / 3)));
+	const n = Number((v / 1000 ** exp).toPrecision(3));
+	return `${n}${SI[exp]}`;
+}
+
+/** A duration such as 250 ms, 4.5 s or 3 min, for axis labels. */
+export function compactSeconds(v: number): string {
+	if (v === 0) return "0";
+	const size = Math.abs(v);
+	if (size < 1) return `${Number((v * 1000).toPrecision(3))} ms`;
+	if (size < 120) return `${Number(v.toPrecision(3))} s`;
+	if (size < 7200) return `${Number((v / 60).toPrecision(3))} min`;
+	return `${Number((v / 3600).toPrecision(3))} h`;
+}
 
 export interface ChartSeries {
 	label: string;
@@ -33,7 +61,29 @@ export interface ChartData {
 	label: string;
 	/** Spans shaded behind the lines, such as time on battery, in seconds. */
 	bands?: { from: number; to: number }[];
+	/** Draws a bar for each bucket, side by side when there are several series, instead of lines. */
+	bars?: boolean;
+	/** Puts the bars of a bucket on top of each other, so their height is the total. */
+	stacked?: boolean;
+	/** Moments marked with a thin line, such as a deploy. Pointing at one shows what happened. */
+	marks?: ChartMark[];
 }
+
+export interface ChartMark {
+	/** When it happened, in seconds. */
+	at: number;
+	/** One line that says what happened, such as Deployed version 12 of shop on nas, and how it ended when that was not well. */
+	text: string;
+	/** More lines for the pointer, such as the version's message and who did it. */
+	detail: string[];
+	/** Drawn in the color for problems. */
+	failed: boolean;
+}
+
+/** How near the pointer has to be to a mark, in pixels, to point at it. */
+const MARK_REACH = 5;
+/** Changes listed in a bucket's tooltip before the rest are counted. */
+const MARKS_LISTED = 3;
 
 export interface TimeWindow {
 	min: number;
@@ -50,6 +100,9 @@ export const MIN_SPAN = 60;
 
 function axisLabel(kind: ChartKind, v: number): string {
 	if (kind === "percent") return `${Number(v.toPrecision(3))}%`;
+	if (kind === "number") return compactNumber(v);
+	if (kind === "persec") return `${compactNumber(v)}/s`;
+	if (kind === "seconds") return compactSeconds(v);
 	if (kind === "minutes") return `${Number(v.toPrecision(3))} min`;
 	if (kind === "bitrate") return compactBits(v * 8);
 	return kind === "rate" ? `${compactBytes(v)}/s` : compactBytes(v);
@@ -90,7 +143,7 @@ const hm = zoneFormat({ hour: HOUR, minute: "2-digit", hourCycle: HOUR_CYCLE });
 const md = zoneFormat({ month: "short", day: "numeric" });
 
 /** Seconds the chart's time zone is ahead of UTC at time t, so ticks land on whole hours and days there. */
-function zoneOffset(t: number): number {
+export function zoneOffset(t: number): number {
 	const date = new Date(Math.floor(t) * 1000);
 	return (Date.parse(`${outputTime(date, { timeZone: ZONE }).replace(" ", "T")}Z`) - date.getTime()) / 1000;
 }
@@ -103,6 +156,16 @@ function tickLabel(t: number, step: number): string {
 /** Like 2026-11-16 14:43, with seconds when steps are under a minute, so rows ten seconds apart do not read alike. */
 export function formatTime(t: number, step = 60): string {
 	return outputTime(new Date(t * 1000), { timeZone: ZONE, clock: CLOCK, seconds: step < 60 });
+}
+
+/** The time a bar covers, like 2026-12-26 13:00 to 14:00, or only the date for a day. */
+export function spanLabel(t: number, w: number): string {
+	const start = formatTime(t, w);
+	if (w >= 86_400) {
+		const day = start.slice(0, 10);
+		return w === 86_400 ? day : `${day} to ${formatTime(t + w - 1, w).slice(0, 10)}`;
+	}
+	return `${start} to ${formatTime(t + w, w).slice(11)}`;
 }
 
 export function lastValue(values: (number | null)[]): number | null {
@@ -119,6 +182,7 @@ interface Palette {
 	surface: string;
 	border: string;
 	warn: string;
+	bad: string;
 }
 
 function palette(): Palette {
@@ -140,6 +204,7 @@ function palette(): Palette {
 		surface: v("--surface", "#ffffff"),
 		border: v("--border", "#dde3ea"),
 		warn: v("--warn", "#a16207"),
+		bad: v("--bad", "#c2261d"),
 	};
 }
 
@@ -169,6 +234,9 @@ export class LineChart {
 	private tickStep = 60;
 	private yTicks: number[] = [0, 1];
 	private yMax = 1;
+	private yMin = 0;
+	private mark: ChartMark | null = null;
+	private tip: HTMLElement | null = null;
 
 	constructor(
 		private readonly root: HTMLElement,
@@ -192,6 +260,8 @@ export class LineChart {
 		this.chart?.destroy();
 		this.chart = null;
 		this.canvas = null;
+		this.mark = null;
+		this.tip = null;
 		const p = document.createElement("p");
 		p.className = "chart-empty muted";
 		p.textContent = text;
@@ -219,7 +289,17 @@ export class LineChart {
 				type: "line",
 				data: { datasets },
 				options: this.options(),
-				plugins: [{ id: "bands", beforeDatasetsDraw: (c) => this.drawBands(c) }],
+				plugins: [
+					{
+						id: "bands",
+						beforeDatasetsDraw: (c) => {
+							this.drawBands(c);
+							this.drawBars(c);
+						},
+						afterDatasetsDraw: (c) => this.drawMarks(c),
+						afterEvent: (c, args) => this.pointMark(c, args),
+					},
+				],
 			});
 		} else {
 			chart.data.datasets = datasets;
@@ -227,11 +307,18 @@ export class LineChart {
 			chart.update("none");
 		}
 		const last = data.series.map((s) => `${s.label} ${data.format(lastValue(s.values))}`).join(", ");
+		const marks = data.marks?.length ?? 0;
 		this.canvas!.setAttribute("role", "img");
 		this.canvas!.setAttribute(
 			"aria-label",
-			`${data.label}. Latest: ${last}. Use the arrow keys to read values, drag to zoom, Shift and drag to pan, double click to reset.`,
+			`${data.label}. Latest: ${last}.${marks > 0 ? ` ${marks} ${marks === 1 ? "change" : "changes"} of stacks marked.` : ""} Use the arrow keys to read values, drag to zoom, Shift and drag to pan, double click to reset.`,
 		);
+		if (this.mark) {
+			// A reload brings new objects for the same changes. The one pointed at stays pointed at.
+			const same = data.marks?.find((m) => m.at === this.mark!.at && m.text === this.mark!.text);
+			if (same) this.mark = same;
+			else this.hideMark();
+		}
 		if (this.index !== null) this.show(Math.min(this.index, data.t.length - 1));
 	}
 
@@ -240,6 +327,19 @@ export class LineChart {
 		const points: Point[] = data.t.map((t, i) => ({ x: t + data.w[i]! / 2, y: s.values[i] ?? null }));
 		/** A value with gaps on both sides has no line to sit on, so it gets a dot. */
 		const lone = (i: number) => s.values[i] !== null && (s.values[i - 1] ?? null) === null && (s.values[i + 1] ?? null) === null;
+		// Bars are drawn by drawBars. The points stay, without a line, for the tooltip and the keyboard.
+		if (data.bars)
+			return {
+				label: s.label,
+				data: points,
+				parsing: false,
+				normalized: true,
+				showLine: false,
+				borderColor: color,
+				backgroundColor: color,
+				pointRadius: 0,
+				pointHoverRadius: 0,
+			};
 		return {
 			label: s.label,
 			data: points,
@@ -304,7 +404,7 @@ export class LineChart {
 				},
 				y: {
 					type: "linear" as const,
-					min: 0,
+					min: this.yMin,
 					max: this.yMax,
 					grid: { color: (ctx: { tick?: { value: number } }) => (ctx.tick?.value === 0 ? c.axis : c.grid) },
 					border: { display: false },
@@ -320,6 +420,7 @@ export class LineChart {
 					backgroundColor: c.surface,
 					titleColor: c.text,
 					bodyColor: c.text,
+					footerColor: c.text,
 					borderColor: c.border,
 					borderWidth: 1,
 					padding: 8,
@@ -328,7 +429,24 @@ export class LineChart {
 					callbacks: {
 						title: (items: { dataIndex: number }[]) => {
 							const i = items[0]?.dataIndex;
-							return i === undefined ? "" : formatTime(data.t[i]!, data.w[i]!);
+							if (i === undefined) return "";
+							return data.bars ? spanLabel(data.t[i]!, data.w[i]!) : formatTime(data.t[i]!, data.w[i]!);
+						},
+						footer: (items: { dataIndex: number }[]) => {
+							const i = items[0]?.dataIndex;
+							if (i === undefined || !data.stacked || data.series.length < 2) return "";
+							const values = data.series.map((s) => s.values[i]).filter((v): v is number => v !== null && v !== undefined);
+							return values.length === 0 ? "" : `Total ${data.format(values.reduce((a, b) => a + b, 0))}`;
+						},
+						// Changes in the bucket, so the keyboard reads them too.
+						afterBody: (items: { dataIndex: number }[]) => {
+							const i = items[0]?.dataIndex;
+							if (i === undefined || !data.marks?.length) return [];
+							const inside = data.marks.filter((m) => m.at >= data.t[i]! && m.at < data.t[i]! + data.w[i]!).sort((a, b) => a.at - b.at);
+							if (inside.length === 0) return [];
+							const listed = inside.slice(0, MARKS_LISTED).map((m) => m.text);
+							if (inside.length > MARKS_LISTED) listed.push(`and ${inside.length - MARKS_LISTED} more changes`);
+							return ["", ...listed];
 						},
 						label: (item: { dataIndex: number; datasetIndex: number }) => {
 							const s = data.series[item.datasetIndex]!;
@@ -377,6 +495,150 @@ export class LineChart {
 		ctx.restore();
 	}
 
+	/** Draws each bucket as bars from zero, one beside the other for each series, the hovered bucket at full strength. */
+	private drawBars(chart: Chart): void {
+		const data = this.data;
+		const x = chart.scales.x;
+		const y = chart.scales.y;
+		if (!data?.bars || !x || !y) return;
+		const { top, bottom, left, right } = chart.chartArea;
+		const active = chart.getActiveElements()[0]?.index ?? null;
+		const zero = Math.min(bottom, Math.max(top, y.getPixelForValue(0)));
+		const count = data.series.length;
+		const ctx = chart.ctx;
+		ctx.save();
+		ctx.beginPath();
+		ctx.rect(left, top, right - left, bottom - top);
+		ctx.clip();
+		data.t.forEach((t, i) => {
+			const from = x.getPixelForValue(t);
+			const to = x.getPixelForValue(t + data.w[i]!);
+			if (to < left || from > right) return;
+			const gap = Math.min(4, (to - from) * 0.15);
+			const each = Math.max(1, (to - from - gap) / (data.stacked ? 1 : count));
+			// Stacked bars grow from the last one in their direction, so values below zero stack downwards.
+			let up = 0;
+			let down = 0;
+			data.series.forEach((s, k) => {
+				const v = s.values[i];
+				if (v === null || v === undefined) return;
+				const color = this.colors.series[s.slot - 1]!;
+				ctx.fillStyle = active === null || active === i ? color : alpha(color, 0.72);
+				if (data.stacked) {
+					const base = v >= 0 ? up : down;
+					const end = base + v;
+					if (v >= 0) up = end;
+					else down = end;
+					const a = y.getPixelForValue(base);
+					const b = y.getPixelForValue(end);
+					// A thin line of the surface between parts keeps them apart.
+					const split = k > 0 && Math.abs(a - b) > 3 ? 1 : 0;
+					ctx.fillRect(from + gap / 2, Math.min(a, b), each, Math.max(1, Math.abs(a - b) - split));
+					return;
+				}
+				const at = y.getPixelForValue(v);
+				ctx.fillRect(from + gap / 2 + k * each, Math.min(at, zero), Math.max(1, each - (count > 1 ? 1 : 0)), Math.max(1, Math.abs(zero - at)));
+			});
+		});
+		ctx.restore();
+	}
+
+	/** A thin dashed line for each mark, with a small flag on top. The one pointed at is solid. */
+	private drawMarks(chart: Chart): void {
+		const marks = this.data?.marks;
+		const x = chart.scales.x;
+		if (!marks?.length || !x) return;
+		const { top, bottom, left, right } = chart.chartArea;
+		const ctx = chart.ctx;
+		ctx.save();
+		for (const m of marks) {
+			const at = Math.round(x.getPixelForValue(m.at)) + 0.5;
+			if (at < left || at > right) continue;
+			const on = this.mark === m;
+			const color = m.failed ? this.colors.bad : this.colors.muted;
+			ctx.strokeStyle = on ? color : alpha(color, 0.7);
+			ctx.lineWidth = on ? 1.5 : 1;
+			ctx.setLineDash(on ? [] : [3, 3]);
+			ctx.beginPath();
+			ctx.moveTo(at, top + 4);
+			ctx.lineTo(at, bottom);
+			ctx.stroke();
+			ctx.fillStyle = color;
+			ctx.beginPath();
+			ctx.moveTo(at - 4, top);
+			ctx.lineTo(at + 4, top);
+			ctx.lineTo(at, top + 5);
+			ctx.closePath();
+			ctx.fill();
+		}
+		ctx.restore();
+	}
+
+	/** Shows what a mark is when the pointer is on its line, in place of the values. */
+	private pointMark(chart: Chart, args: { event: { type: string; x: number | null; y: number | null }; changed?: boolean }): void {
+		const marks = this.data?.marks;
+		const e = args.event;
+		if (!marks?.length || e.type === "mouseout" || e.x === null || e.y === null) {
+			if (this.mark) {
+				this.hideMark();
+				args.changed = true;
+			}
+			return;
+		}
+		if (e.type !== "mousemove") return;
+		const x = chart.scales.x!;
+		const { top, bottom, left, right } = chart.chartArea;
+		let near: ChartMark | null = null;
+		let best = MARK_REACH + 1;
+		if (e.y >= top && e.y <= bottom && e.x >= left - MARK_REACH && e.x <= right + MARK_REACH)
+			for (const m of marks) {
+				const distance = Math.abs(x.getPixelForValue(m.at) - e.x);
+				if (distance < best) {
+					best = distance;
+					near = m;
+				}
+			}
+		if (!near) {
+			if (this.mark) {
+				this.hideMark();
+				args.changed = true;
+			}
+			return;
+		}
+		chart.setActiveElements([]);
+		chart.tooltip?.setActiveElements([], { x: 0, y: 0 });
+		args.changed = true;
+		if (near === this.mark) return;
+		this.mark = near;
+		const tip = this.tip ?? document.createElement("div");
+		tip.className = "chart-mark-tip";
+		tip.setAttribute("role", "tooltip");
+		const title = document.createElement("strong");
+		title.textContent = formatTime(near.at, 60);
+		const lines = [near.text, ...near.detail].map((text) => {
+			const line = document.createElement("span");
+			line.textContent = text;
+			return line;
+		});
+		tip.replaceChildren(title, ...lines);
+		if (!this.tip) {
+			this.tip = tip;
+			this.root.append(tip);
+		}
+		// Beside the line, on the side with room.
+		const at = x.getPixelForValue(near.at);
+		tip.style.top = `${top}px`;
+		tip.style.left = "0px";
+		const width = tip.offsetWidth;
+		tip.style.left = `${at + 10 + width > this.root.clientWidth ? Math.max(0, at - 10 - width) : at + 10}px`;
+	}
+
+	private hideMark(): void {
+		this.mark = null;
+		this.tip?.remove();
+		this.tip = null;
+	}
+
 	/** The window the chart shows: the zoomed one, or the whole range. */
 	private visible(): TimeWindow {
 		const data = this.data!;
@@ -389,12 +651,27 @@ export class LineChart {
 		if (!data) return;
 		const { min, max } = this.visible();
 		let peak = 0;
+		let low = 0;
 		data.t.forEach((t, i) => {
 			const x = t + data.w[i]! / 2;
 			if (x < min || x > max) return;
+			if (data.stacked) {
+				let up = 0;
+				let down = 0;
+				for (const s of data.series) {
+					const v = s.values[i];
+					if (v === null || v === undefined) continue;
+					if (v >= 0) up += v;
+					else down += v;
+				}
+				peak = Math.max(peak, up);
+				low = Math.min(low, down);
+				return;
+			}
 			for (const s of data.series) {
 				const v = s.values[i];
 				if (v !== null && v !== undefined && v > peak) peak = v;
+				if (v !== null && v !== undefined && v < low) low = v;
 			}
 		});
 		const top =
@@ -402,14 +679,26 @@ export class LineChart {
 				? Math.max(data.max, peak)
 				: peak > 0
 					? peak * 1.1
-					: data.kind === "percent" || data.kind === "minutes"
-						? 1
+					: PLAIN.has(data.kind)
+						? low < 0
+							? 0
+							: 1
 						: data.kind === "bitrate"
 							? 125
 							: 1024;
 		/** Bit scales step in round Kbps or Mbps, so their ticks are worked out in bits and turned back into bytes. */
-		let values =
-			data.kind === "bitrate" ? ticks(top * 8, "bits").map((v) => v / 8) : ticks(top, data.kind === "percent" || data.kind === "minutes" ? "number" : "bytes");
+		let values = data.kind === "bitrate" ? ticks(top * 8, "bits").map((v) => v / 8) : ticks(top, PLAIN.has(data.kind) ? "number" : "bytes");
+		// Values below zero, such as a temperature, get ticks of the same size below the axis.
+		this.yMin = 0;
+		if (low < 0) {
+			const span = ticks(top - low * 1.1, PLAIN.has(data.kind) ? "number" : "bytes");
+			const step = span[1]! - span[0]!;
+			const start = Math.floor((low * 1.1) / step) * step;
+			values = [];
+			for (let v = start; v < top + step * 0.999; v += step) values.push(Number(v.toPrecision(12)));
+			if (values.length < 2) values.push(start + step);
+			this.yMin = values[0]!;
+		}
 		let yMax = values[values.length - 1]!;
 		if (!this.window && data.max && data.max >= peak) {
 			values = values.filter((v) => v <= data.max!);

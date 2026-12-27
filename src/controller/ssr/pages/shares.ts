@@ -665,7 +665,7 @@ export function connectGuide(input: { server: string; share: Share; nfsVersions:
 				{ title: "Mount it now", code: `sudo mount -t cifs //${server}/${share.name} ${target} -o ${options}` },
 				{
 					title: "Mount it at every boot: add this line to /etc/fstab",
-					note: "nofail and _netdev keep the computer booting when the NAS is away; it mounts on first use.",
+					note: "nofail and _netdev keep the computer booting when the NAS is away. It mounts on first use.",
 					code: `//${server}/${share.name} ${target} cifs ${options},_netdev,nofail,x-systemd.automount 0 0`,
 				},
 			],
@@ -695,7 +695,7 @@ export function connectGuide(input: { server: string; share: Share; nfsVersions:
 					{ title: "Mount it now", code: `sudo mkdir -p ${target}\nsudo mount -t nfs -o nfsvers=${version}${ro} ${server}:${share.path} ${target}` },
 					{
 						title: "Mount it at every boot: add this line to /etc/fstab",
-						note: "nofail and _netdev keep the computer booting when the NAS is away; it mounts on first use.",
+						note: "nofail and _netdev keep the computer booting when the NAS is away. It mounts on first use.",
 						code: `${server}:${share.path} ${target} nfs nfsvers=${version}${ro},_netdev,nofail,x-systemd.automount 0 0`,
 					},
 				],

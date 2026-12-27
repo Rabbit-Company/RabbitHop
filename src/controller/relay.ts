@@ -26,7 +26,7 @@ const failure = (status: number, message: string) => json({ error: "relay", mess
 
 /**
  * Carries a direct transfer between two agents that cannot reach each other. The source posts its encrypted data in
- * parts; the controller asks the target to fetch them and streams each part from one request into the other, so
+ * parts. The controller asks the target to fetch them and streams each part from one request into the other, so
  * nothing is stored here.
  */
 export class Relay {
@@ -63,7 +63,7 @@ export class Relay {
 		const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
 		const piped = (body ?? new ReadableStream({ start: (controller) => controller.close() })).pipeTo(writable);
 		let timer: ReturnType<typeof setTimeout> | undefined;
-		// Held open here until the target fetches the part; if it never does, the source hears so instead of waiting forever.
+		// Held open here until the target fetches the part. If it never does, the source hears so instead of waiting forever.
 		const unclaimed = new Promise<never>((_, reject) => {
 			timer = setTimeout(() => reject(new Error("The target did not fetch the data in time.")), PAIR_TIMEOUT_MS);
 		});

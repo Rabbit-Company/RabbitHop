@@ -18,11 +18,14 @@ export function cookieFrom(response: Response): string {
 	return header.split(";")[0]!;
 }
 
-export function form(values: Record<string, string>): URLSearchParams {
-	return new URLSearchParams(values);
+/** A form body. A list sends the field once for each value, as ticked checkboxes do. */
+export function form(values: Record<string, string | string[]>): URLSearchParams {
+	const body = new URLSearchParams();
+	for (const [key, value] of Object.entries(values)) for (const v of Array.isArray(value) ? value : [value]) body.append(key, v);
+	return body;
 }
 
-export async function post(app: ReturnType<typeof createApp>, path: string, values: Record<string, string>, cookie?: string): Promise<Response> {
+export async function post(app: ReturnType<typeof createApp>, path: string, values: Record<string, string | string[]>, cookie?: string): Promise<Response> {
 	return app.handle(
 		new Request(`${ORIGIN}${path}`, {
 			method: "POST",
@@ -47,7 +50,7 @@ export interface SignedIn {
 	code: string;
 }
 
-/** Creates an account and signs it in through the real forms. An admin unless a role is given; limited to some hosts when they are given. */
+/** Creates an account and signs it in through the real forms. An admin unless a role is given. Limited to some hosts when they are given. */
 export async function signIn(app: ReturnType<typeof createApp>, options: { role?: Role; hosts?: number[] } = {}): Promise<SignedIn> {
 	const username = `user${++counter}x${Math.floor(Math.random() * 1e6)}`;
 	const password = "correct horse battery staple";

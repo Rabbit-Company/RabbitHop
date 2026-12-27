@@ -296,7 +296,7 @@ export function driveCarePanel(input: { hostId: number; csrf: string; smartTests
 			>
 			<p class="muted small">
 				Tests start between 1 and 5 at night and never while a RAID array rebuilds or checks. A long test reads the whole disk and can take hours on a large
-				one; the drive keeps working meanwhile. A failed test raises the Drive self-test failed alert.
+				one. The drive keeps working meanwhile. A failed test raises the Drive self-test failed alert.
 			</p>
 			<label
 				>Spin hard drives down after
