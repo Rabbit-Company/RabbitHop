@@ -32,7 +32,16 @@ export function setupPage(input: { secret: string; qr: string; username?: string
 	);
 }
 
-export function loginPage(input: { next: string; username?: string; flash?: Flash | null }): string {
+export function loginPage(input: {
+	next: string;
+	username?: string;
+	flash?: Flash | null;
+	/** Whether this controller is at an address where browsers offer passkeys. */
+	passkeys?: boolean;
+	/** The name of the single sign-on provider, when one is set up. */
+	sso?: string | null;
+}): string {
+	const other = input.passkeys || input.sso;
 	return bare(
 		"Sign in",
 		html`<h1>Sign in</h1>
@@ -41,12 +50,31 @@ export function loginPage(input: { next: string; username?: string; flash?: Flas
 				<label>Username <input name="username" required autocomplete="username" autofocus value="${input.username ?? ""}" /></label>
 				<label>Password <input name="password" type="password" required autocomplete="current-password" /></label>
 				<button class="button primary" type="submit">Continue</button>
-			</form>`,
+			</form>
+			${
+				other
+					? html`<div class="stack other-ways" data-passkey-scope>
+							<p class="or"><span>or</span></p>
+							${
+								input.passkeys
+									? html`<button class="button" type="button" data-passkey="login" data-next="${input.next}" hidden>Sign in with a passkey</button>
+											<p class="inline-error" data-passkey-error role="alert" hidden></p>`
+									: ""
+							}
+							${input.sso ? html`<a class="button" href="/login/sso?next=${encodeURIComponent(input.next)}">Continue with ${input.sso}</a>` : ""}
+						</div>`
+					: ""
+			}`,
 		input.flash,
 	);
 }
 
-export function totpPage(input: { next: string; csrf: string; flash?: Flash | null }): string {
+export function totpPage(input: {
+	next: string;
+	csrf: string;
+	flash?: Flash | null;
+	/** Whether the account has a passkey to use in place of the code. */ passkey?: boolean;
+}): string {
 	return bare(
 		"Two factor code",
 		html`<h1>Enter your code</h1>
@@ -56,7 +84,18 @@ export function totpPage(input: { next: string; csrf: string; flash?: Flash | nu
 				<input type="hidden" name="_csrf" value="${input.csrf}" />
 				<label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus pattern="[0-9 ]{6,7}" /></label>
 				<button class="button primary" type="submit">Sign in</button>
-			</form>`,
+			</form>
+			${
+				input.passkey
+					? html`<div class="stack other-ways" data-passkey-scope>
+							<p class="or"><span>or</span></p>
+							<button class="button" type="button" data-passkey="second" data-csrf="${input.csrf}" data-next="${input.next}" hidden>
+								Use a passkey or security key
+							</button>
+							<p class="inline-error" data-passkey-error role="alert" hidden></p>
+						</div>`
+					: ""
+			}`,
 		input.flash,
 	);
 }

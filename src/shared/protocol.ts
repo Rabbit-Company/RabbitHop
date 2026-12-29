@@ -346,6 +346,14 @@ export interface Methods {
 	"backup.verify": { params: BackupTarget & { stream: string }; result: { ok: true } };
 	"backup.delete": { params: Omit<BackupTarget, "key">; result: { ok: true } };
 	"backup.test": { params: { destination: DestinationConfig }; result: { ok: true; note: string } };
+	/**
+	 * The controller's own backup, written to a destination by this agent. The data is encrypted before it gets here,
+	 * with a key the agent never sees. Only folders and files of controller backups are written or removed.
+	 */
+	"store.open": { params: { session: string; destination: DestinationConfig }; result: { ok: true } };
+	"store.write": { params: { session: string; key: string; data: string; done: boolean }; result: { size: number } };
+	"store.remove": { params: { session: string; prefix: string }; result: { ok: true } };
+	"store.close": { params: { session: string }; result: { ok: true } };
 	"sharebackup.run": { params: ShareRepoTarget & { stream: string; share: string; excludeRecycle: boolean }; result: ShareBackupResult };
 	"sharebackup.restore": {
 		params: ShareRepoTarget & { stream: string; share: string; snapshot: string; path: string; target: string };

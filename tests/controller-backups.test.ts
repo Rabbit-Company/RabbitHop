@@ -38,6 +38,7 @@ async function destination(path = join(work, `store-${++counter}`)) {
 }
 const plan = (destinationId: number, extra: Partial<ControllerPlan> = {}): ControllerPlan => ({
 	destinationId,
+	hostId: null,
 	schedule: "0 3 * * *",
 	keepDaily: 7,
 	keepWeekly: 4,

@@ -12,6 +12,7 @@ import { firewallEditor } from "./firewall.ts";
 import { uploadForms } from "./upload.ts";
 import { upsCharts } from "./ups-charts.ts";
 import { openMetrics } from "./openmetrics.ts";
+import { passkeys } from "./passkeys.ts";
 
 type Incoming =
 	| { type: "auth.ok" }
@@ -471,6 +472,7 @@ function main(): void {
 	uploadForms();
 	upsCharts();
 	openMetrics();
+	passkeys();
 	firewallEditor();
 	const topics = (document.body.dataset.watch ?? "").split(" ").filter((t) => t.length > 0);
 	if (topics.length === 0 && !document.querySelector("[data-logs]")) return;

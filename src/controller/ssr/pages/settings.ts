@@ -2,6 +2,8 @@ import type { Clock, SizeUnit, Theme } from "../../../shared/display.ts";
 import { localTimeZone, outputTime } from "../../../shared/output-time.ts";
 import type { NetworkUnit } from "../../../shared/units.ts";
 import { RANGES, type Range } from "../../db/metrics.ts";
+import type { Passkey } from "../../db/passkeys.ts";
+import type { Identity } from "../../db/sso.ts";
 import type { Preferences, SessionInfo } from "../../db/users.ts";
 import { ago, dateTime } from "../format.ts";
 import { html, raw, type SafeHtml } from "../html.ts";
@@ -166,7 +168,16 @@ function sessionsPanel(csrf: string, sessions: SessionInfo[], current: string): 
 	</section>`;
 }
 
-function securityPanel(csrf: string): SafeHtml {
+function securityPanel(csrf: string, hasPassword: boolean): SafeHtml {
+	if (!hasPassword) {
+		return html`<section class="panel stack">
+			<h2>Password and authenticator</h2>
+			<p class="muted small">
+				This account was set up with single sign-on and has no password or authenticator here. An admin can send a reset link, which sets both and unlinks the
+				single sign-on.
+			</p>
+		</section>`;
+	}
 	return html`<section class="panel stack">
 			<h2>Password</h2>
 			<form method="post" action="/settings/password" class="stack">
@@ -188,8 +199,136 @@ function securityPanel(csrf: string): SafeHtml {
 		</section>`;
 }
 
+export interface PasskeySettings {
+	list: Passkey[];
+	/** Why this controller has no passkeys, such as an address without https. Null when it has them. */
+	problem: string | null;
+}
+
+function passkeysPanel(csrf: string, input: PasskeySettings, hasPassword: boolean): SafeHtml {
+	return html`<section class="panel stack" data-passkey-scope>
+		<h2>Passkeys</h2>
+		<p class="muted small">
+			A passkey signs you in with the fingerprint, face or PIN of a device, without your password and code. A security key that does not check who holds it
+			works as the second step after your password, in place of the code. Your password and authenticator keep working.
+		</p>
+		${
+			input.list.length === 0
+				? html`<p class="empty-inline">No passkey yet.</p>`
+				: html`<div class="table-wrap">
+						<table class="table">
+							<thead>
+								<tr>
+									<th>Name</th>
+									<th>Added</th>
+									<th>Last used</th>
+									<th class="right"><span class="visually-hidden">Actions</span></th>
+								</tr>
+							</thead>
+							<tbody>
+								${input.list.map(
+									(p) =>
+										html`<tr>
+											<td>
+												${p.name}
+												${p.backedUp ? html` <span class="chip" title="Kept by a password manager or the account of the device, so it survives losing one device.">synced</span>` : ""}
+											</td>
+											<td class="nowrap" title="${dateTime(p.createdAt)}">${ago(p.createdAt)}</td>
+											<td class="nowrap">
+												${p.lastUsedAt ? html`<span title="${dateTime(p.lastUsedAt)}">${ago(p.lastUsedAt)}</span>` : html`<span class="muted">never</span>`}
+											</td>
+											<td class="right">
+												<form method="post" action="/settings/passkeys/${p.id}/delete">
+													<input type="hidden" name="_csrf" value="${csrf}" />
+													<button class="button small danger" type="submit">Remove</button>
+												</form>
+											</td>
+										</tr>`,
+								)}
+							</tbody>
+						</table>
+					</div>`
+		}
+		${
+			input.problem !== null
+				? html`<p class="muted small">${input.problem}</p>`
+				: !hasPassword
+					? html`<p class="muted small">
+							Adding a passkey takes the account's password, and this account has none. Use the passkeys of your single sign-on provider.
+						</p>`
+					: html`<form class="stack" data-passkey="register" data-csrf="${csrf}" hidden>
+								<div class="field-row">
+									<label
+										>Name
+										<input name="passkey_name" required maxlength="60" placeholder="MacBook, phone, YubiKey" autocomplete="off" />
+									</label>
+									<label>Current password <input name="current" type="password" required autocomplete="current-password" /></label>
+								</div>
+								<div><button class="button" type="submit">Add a passkey</button></div>
+								<p class="inline-error" data-passkey-error role="alert" hidden></p>
+							</form>
+							<p class="muted small" data-passkey-unsupported>This browser offers no passkeys on this page.</p>`
+		}
+	</section>`;
+}
+
+export interface SsoSettings {
+	/** The name of the provider, when one is set up and on. */
+	label: string | null;
+	identity: Identity | null;
+}
+
+function host(issuer: string): string {
+	try {
+		return new URL(issuer).host;
+	} catch {
+		return issuer;
+	}
+}
+
+function ssoPanel(csrf: string, input: SsoSettings, hasPassword: boolean): SafeHtml {
+	if (input.label === null && input.identity === null) return html``;
+	const name = input.label ?? "single sign-on";
+	return html`<section class="panel stack">
+		<h2>Single sign-on</h2>
+		${
+			input.identity
+				? html`<p>
+							Linked to <strong>${input.identity.email ?? input.identity.subject}</strong> at ${host(input.identity.issuer)}
+							<span class="muted" title="${dateTime(input.identity.linkedAt)}">${ago(input.identity.linkedAt)}</span>.
+							${input.label === null ? html`<span class="muted">The provider is off right now.</span>` : ""}
+						</p>
+						${
+							hasPassword
+								? html`<form method="post" action="/settings/sso/unlink">
+										<input type="hidden" name="_csrf" value="${csrf}" />
+										<button class="button" type="submit">Unlink</button>
+									</form>`
+								: html`<p class="muted small">It is this account's only way in, so it cannot be unlinked here.</p>`
+						}`
+				: html`<p class="muted small">
+							Link this account to ${name} to sign in there, without your password and code here. Your password and authenticator keep working.
+						</p>
+						<form method="post" action="/settings/sso/link" class="stack">
+							<input type="hidden" name="_csrf" value="${csrf}" />
+							<input type="text" name="username" autocomplete="username" hidden />
+							<label>Current password <input name="current" type="password" required autocomplete="current-password" /></label>
+							<div><button class="button" type="submit">Link ${name}</button></div>
+						</form>`
+		}
+	</section>`;
+}
+
 /** Choices that change how pages read for the signed in user, and the account's sign in security. */
-export function settingsPage(input: { csrf: string; prefs: Preferences; sessions: SessionInfo[]; currentSession: string }): SafeHtml {
+export function settingsPage(input: {
+	csrf: string;
+	prefs: Preferences;
+	sessions: SessionInfo[];
+	currentSession: string;
+	hasPassword: boolean;
+	passkeys: PasskeySettings;
+	sso: SsoSettings;
+}): SafeHtml {
 	const p = input.prefs;
 	return html`<div class="stack">
 		<form method="post" action="/settings" class="stack">
@@ -208,7 +347,8 @@ export function settingsPage(input: { csrf: string; prefs: Preferences; sessions
 			<div><button class="button primary" type="submit">Save settings</button></div>
 		</form>
 		<h2>Security</h2>
-		${securityPanel(input.csrf)} ${sessionsPanel(input.csrf, input.sessions, input.currentSession)}
+		${securityPanel(input.csrf, input.hasPassword)} ${passkeysPanel(input.csrf, input.passkeys, input.hasPassword)}
+		${ssoPanel(input.csrf, input.sso, input.hasPassword)} ${sessionsPanel(input.csrf, input.sessions, input.currentSession)}
 	</div>`;
 }
 

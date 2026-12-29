@@ -8,6 +8,8 @@ import { APP_NAME } from "../../../shared/version.ts";
 import { checkCsrf, clientIp, field, formData, page, redirect, type Auth } from "../../auth.ts";
 import { audit } from "../../db/audit.ts";
 import { isRange } from "../../db/metrics.ts";
+import { listPasskeys } from "../../db/passkeys.ts";
+import { identityOf } from "../../db/sso.ts";
 import {
 	deleteOtherSessions,
 	deleteUserSession,
@@ -21,6 +23,8 @@ import {
 import type { Hub } from "../../hub.ts";
 import { hashPassword, hashToken, verifyPassword } from "../../lib/crypto.ts";
 import { matchedStep } from "../../lib/totp.ts";
+import { passkeySupport } from "../../passkeys.ts";
+import { activeSso } from "../../sso.ts";
 import { shell, type Flash } from "../../ssr/layout.ts";
 import { authenticatorPage, settingsPage } from "../../ssr/pages/settings.ts";
 import type { AppContext, AppState } from "../../types.ts";
@@ -58,7 +62,15 @@ export function settingsRoutes(app: Web<AppState>, hub: Hub): void {
 		return page(
 			shell(
 				{ title: "Settings", section: "settings", auth, tree: await treeHosts(hub), flash: popFlash(auth) },
-				settingsPage({ csrf: auth.session.csrf, prefs: auth.user.prefs, sessions, currentSession: hashToken(auth.token) }),
+				settingsPage({
+					csrf: auth.session.csrf,
+					prefs: auth.user.prefs,
+					sessions,
+					currentSession: hashToken(auth.token),
+					hasPassword: auth.user.hasPassword,
+					passkeys: { list: await listPasskeys(auth.user.id), problem: passkeySupport().reason },
+					sso: { label: (await activeSso())?.provider.label ?? null, identity: await identityOf(auth.user.id) },
+				}),
 			),
 		);
 	});

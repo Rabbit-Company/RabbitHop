@@ -30,6 +30,7 @@ import { readListeners, readSshSessions, type Firewall } from "./firewall.ts";
 import { parseRules, formatRule, MAX_SSH_ALLOW, parseSshAllow, type FirewallPolicy } from "../shared/firewall.ts";
 import type { RunParams, StackAction, StackService } from "./stacks.ts";
 import { checkRestorePaths, deleteBackup, listItems, restoreBackup, runBackup, testDestination, verifyBackup, type BackupRuntime } from "./backup/runner.ts";
+import { RemoteStores } from "./backup/remote.ts";
 import { backupFolder, browseSnapshot, ownerOf, pruneRepo, restoreFolder, safeRelative, verifySnapshot } from "./backup/repo.ts";
 import type { BackupItem, BackupMode, DestinationConfig, Listener, SyncSourceItem, SyncTargetItem } from "../shared/protocol.ts";
 import type { JobProgress } from "../shared/progress.ts";
@@ -173,6 +174,8 @@ export class AgentSession {
 	/** Where open SSH sessions come from, so the page can warn before rules cut off new ones from there. */
 	sshSessions: (port: number) => Promise<string[]> = (port) => readSshSessions(port);
 	private readonly repoJobs = new Set<string>();
+	/** Destinations kept open for the controller while it sends its own backup through this host. Replaceable for tests. */
+	remoteStores = new RemoteStores();
 
 	constructor(
 		private readonly state: AgentState,
@@ -582,6 +585,17 @@ export class AgentSession {
 				return { ok: true };
 			case "backup.test":
 				return { ok: true, note: await testDestination(params.destination as DestinationConfig) };
+			case "store.open":
+				await this.remoteStores.start(params.session, params.destination as DestinationConfig);
+				return { ok: true };
+			case "store.write":
+				return await this.remoteStores.write(params.session, params.key, Buffer.from(String(params.data ?? ""), "base64"), params.done === true);
+			case "store.remove":
+				await this.remoteStores.remove(params.session, params.prefix);
+				return { ok: true };
+			case "store.close":
+				await this.remoteStores.close(params.session);
+				return { ok: true };
 			case "sharebackup.run": {
 				const stream = streamId(params.stream);
 				const target = repoTarget(params);

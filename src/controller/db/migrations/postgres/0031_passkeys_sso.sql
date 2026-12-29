@@ -1,0 +1,34 @@
+CREATE TABLE passkeys (
+	id bigserial PRIMARY KEY,
+	user_id bigint NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+	credential_id text NOT NULL UNIQUE,
+	public_key text NOT NULL,
+	sign_count bigint NOT NULL DEFAULT 0,
+	transports text NOT NULL DEFAULT '',
+	name text NOT NULL,
+	backed_up integer NOT NULL DEFAULT 0,
+	created_at timestamptz NOT NULL DEFAULT now(),
+	last_used_at timestamptz
+);
+CREATE INDEX passkeys_user_idx ON passkeys (user_id);
+
+CREATE TABLE sso_provider (
+	id integer PRIMARY KEY CHECK (id = 1),
+	issuer text NOT NULL,
+	client_id text NOT NULL,
+	client_secret text NOT NULL DEFAULT '',
+	label text NOT NULL,
+	auth_method text NOT NULL DEFAULT '',
+	enabled integer NOT NULL DEFAULT 1
+);
+
+CREATE TABLE user_identities (
+	user_id bigint PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+	issuer text NOT NULL,
+	subject text NOT NULL,
+	email text,
+	linked_at timestamptz NOT NULL DEFAULT now(),
+	UNIQUE (issuer, subject)
+);
+
+ALTER TABLE sessions ADD COLUMN sso_sid text;

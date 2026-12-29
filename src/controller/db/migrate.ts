@@ -29,6 +29,8 @@ import postgresKeptMetrics from "./migrations/postgres/0026_kept_metrics.sql" wi
 import postgresAlertSilences from "./migrations/postgres/0027_alert_silences.sql" with { type: "text" };
 import postgresDeployTokens from "./migrations/postgres/0028_deploy_tokens.sql" with { type: "text" };
 import postgresControllerBackups from "./migrations/postgres/0029_controller_backups.sql" with { type: "text" };
+import postgresControllerBackupHost from "./migrations/postgres/0030_controller_backup_host.sql" with { type: "text" };
+import postgresPasskeysSso from "./migrations/postgres/0031_passkeys_sso.sql" with { type: "text" };
 import sqliteInit from "./migrations/sqlite/0001_init.sql" with { type: "text" };
 import sqliteMetrics from "./migrations/sqlite/0002_metrics.sql" with { type: "text" };
 import sqliteStacks from "./migrations/sqlite/0003_stacks.sql" with { type: "text" };
@@ -58,6 +60,8 @@ import sqliteKeptMetrics from "./migrations/sqlite/0026_kept_metrics.sql" with {
 import sqliteAlertSilences from "./migrations/sqlite/0027_alert_silences.sql" with { type: "text" };
 import sqliteDeployTokens from "./migrations/sqlite/0028_deploy_tokens.sql" with { type: "text" };
 import sqliteControllerBackups from "./migrations/sqlite/0029_controller_backups.sql" with { type: "text" };
+import sqliteControllerBackupHost from "./migrations/sqlite/0030_controller_backup_host.sql" with { type: "text" };
+import sqlitePasskeysSso from "./migrations/sqlite/0031_passkeys_sso.sql" with { type: "text" };
 
 export interface Migration {
 	name: string;
@@ -102,6 +106,8 @@ export function migrations(): Migration[] {
 		{ name: "0027_alert_silences", statements: statements(isPostgres ? postgresAlertSilences : sqliteAlertSilences) },
 		{ name: "0028_deploy_tokens", statements: statements(isPostgres ? postgresDeployTokens : sqliteDeployTokens) },
 		{ name: "0029_controller_backups", statements: statements(isPostgres ? postgresControllerBackups : sqliteControllerBackups) },
+		{ name: "0030_controller_backup_host", statements: statements(isPostgres ? postgresControllerBackupHost : sqliteControllerBackupHost) },
+		{ name: "0031_passkeys_sso", statements: statements(isPostgres ? postgresPasskeysSso : sqlitePasskeysSso) },
 	];
 }
 

@@ -86,7 +86,7 @@ export function cpuName(model: string): string {
 	let name = model
 		.replace(/\((R|TM|C)\)/gi, " ")
 		.replace(/\s+@\s*[\d.]+\s*[GM]Hz\b/gi, "")
-		.replace(/\s+with\s+Radeon\b.*$/i, "")
+		.replace(/\s+(with|w\/)\s+Radeon\b.*$/i, "")
 		.replace(/\s+\d+-Core Processor\b/gi, "")
 		.replace(/\s+Processor$/, "")
 		.replace(/^\d+(st|nd|rd|th) Gen\s+/i, "")

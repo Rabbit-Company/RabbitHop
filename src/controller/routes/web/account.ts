@@ -6,11 +6,14 @@ import { APP_NAME } from "../../../shared/version.ts";
 import { checkCsrf, clientIp, currentAuth, field, formData, page, redirect, safeNext } from "../../auth.ts";
 import { config } from "../../config.ts";
 import { audit } from "../../db/audit.ts";
+import { listPasskeys } from "../../db/passkeys.ts";
 import { claimTotpStep, completeMfa, countUsers, createSession, createUser, deleteSession, findLogin, totpSecret } from "../../db/users.ts";
 import { clearSessionCookie, sessionCookie } from "../../lib/cookies.ts";
 import { burnPasswordCheck, hashPassword, randomToken, safeEqual, verifyPassword } from "../../lib/crypto.ts";
 import { logger } from "../../lib/logger.ts";
 import { matchedStep } from "../../lib/totp.ts";
+import { passkeySupport } from "../../passkeys.ts";
+import { activeSso } from "../../sso.ts";
 import { loginPage, setupPage, totpPage } from "../../ssr/pages/account.ts";
 import type { AppState } from "../../types.ts";
 import { closeBrowserSession } from "../api/agent.ts";
@@ -34,6 +37,11 @@ function setupForm(error?: string, username?: string, secret = generateTOTPSecre
 }
 
 export function accountRoutes(app: Web<AppState>): void {
+	/** The other ways in the sign in page offers next to the password. */
+	const ways = async () => ({ passkeys: passkeySupport().webauthn !== null, sso: (await activeSso())?.provider.label ?? null });
+	/** Whether the account that got its password right can use a passkey in place of the code. */
+	const hasPasskey = async (userId: number) => passkeySupport().webauthn !== null && (await listPasskeys(userId)).length > 0;
+
 	app.get("/setup", async () => {
 		if (!(await needsSetup())) return redirect("/login");
 		setupToken();
@@ -71,7 +79,7 @@ export function accountRoutes(app: Web<AppState>): void {
 		if (await needsSetup()) return redirect("/setup");
 		const next = safeNext(new URL(ctx.req.url).searchParams.get("next"));
 		if (await currentAuth(ctx)) return redirect(next);
-		return page(loginPage({ next }));
+		return page(loginPage({ next, ...(await ways()) }));
 	});
 
 	app.post("/login", async (ctx) => {
@@ -80,11 +88,12 @@ export function accountRoutes(app: Web<AppState>): void {
 		const username = field(form, "username").trim().toLowerCase();
 		const password = field(form, "password");
 		const login = await findLogin(username);
-		const usable = login !== null && !login.user.disabled && !login.user.pending;
+		// An account set up through single sign-on has no password to check.
+		const usable = login !== null && !login.user.disabled && !login.user.pending && login.user.hasPassword;
 		if (!usable) await burnPasswordCheck(password);
 		if (!usable || !(await verifyPassword(password, login.passwordHash))) {
 			await audit({ userId: login?.user.id ?? null, action: "login.password", target: username.slice(0, 64), ok: false, ip: clientIp(ctx) });
-			return page(loginPage({ next, username, flash: { kind: "error", text: "That username and password do not match." } }), 401);
+			return page(loginPage({ next, username, flash: { kind: "error", text: "That username and password do not match." }, ...(await ways()) }), 401);
 		}
 		const token = await createSession(login.user.id, { ip: clientIp(ctx), userAgent: ctx.req.headers.get("User-Agent") });
 		return redirect(`/login/2fa?next=${encodeURIComponent(next)}`, [sessionCookie(token, 15 * 60)]);
@@ -95,7 +104,7 @@ export function accountRoutes(app: Web<AppState>): void {
 		const next = safeNext(new URL(ctx.req.url).searchParams.get("next"));
 		if (!auth) return redirect("/login");
 		if (!auth.session.mfaPending) return redirect(next);
-		return page(totpPage({ next, csrf: auth.session.csrf }));
+		return page(totpPage({ next, csrf: auth.session.csrf, passkey: await hasPasskey(auth.user.id) }));
 	});
 
 	app.post("/login/2fa", async (ctx) => {
@@ -111,12 +120,25 @@ export function accountRoutes(app: Web<AppState>): void {
 		if (step === null) {
 			await audit({ userId: auth.user.id, action: "login.totp", ok: false, ip: clientIp(ctx) });
 			return page(
-				totpPage({ next, csrf: auth.session.csrf, flash: { kind: "error", text: "That code did not work. Check the time on your phone and try again." } }),
+				totpPage({
+					next,
+					csrf: auth.session.csrf,
+					passkey: await hasPasskey(auth.user.id),
+					flash: { kind: "error", text: "That code did not work. Check the time on your phone and try again." },
+				}),
 				401,
 			);
 		}
 		if (!(await claimTotpStep(auth.user.id, step))) {
-			return page(totpPage({ next, csrf: auth.session.csrf, flash: { kind: "error", text: "That code was already used. Wait for the next one." } }), 401);
+			return page(
+				totpPage({
+					next,
+					csrf: auth.session.csrf,
+					passkey: await hasPasskey(auth.user.id),
+					flash: { kind: "error", text: "That code was already used. Wait for the next one." },
+				}),
+				401,
+			);
 		}
 		await completeMfa(auth.token);
 		await audit({ userId: auth.user.id, action: "login", ip: clientIp(ctx) });

@@ -56,6 +56,10 @@ function how(b: ControllerBackup): string {
 export function controllerBackupPage(input: {
 	plan: ControllerPlan | null;
 	destinations: Destination[];
+	/** The hosts a backup can be sent through. */
+	hosts: { id: number; name: string; online: boolean }[];
+	/** Whether the controller may mount a share itself. */
+	canMount: boolean;
 	backups: ControllerBackup[];
 	/** The key that reads the backups, when it was made a moment ago or asked for. */
 	recoveryKey: string | null;
@@ -77,6 +81,7 @@ export function controllerBackupPage(input: {
 	const schedule = plan?.schedule ?? "0 3 * * *";
 	const preset = SCHEDULE_PRESETS.some(([c]) => c === schedule) ? schedule : "custom";
 	const name = (id: number) => input.destinations.find((d) => d.id === id)?.name ?? "a removed destination";
+	const through = (id: number | null) => (id === null ? "" : ` through ${input.hosts.find((h) => h.id === id)?.name ?? "a removed host"}`);
 	return html`${
 			input.recoveryKey
 				? html`<section class="panel recovery stack" role="status">
@@ -119,9 +124,23 @@ export function controllerBackupPage(input: {
 						<select name="destination">
 							${input.destinations.map((d) => html`<option value="${d.id}" ${plan?.destinationId === d.id ? "selected" : ""}>${d.name}</option>`)}
 						</select>
+					</label>
+					<label
+						>Sent by
+						<select name="via">
+							<option value="" ${plan?.hostId == null ? "selected" : ""}>The controller</option>
+							${input.hosts.map(
+								(h) => html`<option value="${h.id}" ${plan?.hostId === h.id ? "selected" : ""}>${h.name}${h.online ? "" : " (offline)"}</option>`,
+							)}
+						</select>
 						<small
-							>The controller sends the backup itself, so a folder destination is a folder on this machine, and an SMB share or NFS export is mounted by the
-							controller, which only root may do. S3 storage works everywhere.</small
+							>${
+								input.canMount
+									? "The controller reaches S3 storage, mounts SMB shares and NFS exports, and writes a folder destination on its own machine."
+									: "The controller reaches S3 storage, and writes a folder destination on its own machine. It does not run as root, so it cannot mount an SMB share or an NFS export."
+							}
+							A host does all of it: its agent mounts the share, or writes the folder on that host. The backup is encrypted before it leaves the controller, so
+							the host cannot read it. It needs agent 1.7.0 or newer and has to be online when a backup runs.</small
 						></label
 					>
 					${
@@ -183,7 +202,7 @@ export function controllerBackupPage(input: {
 												<td>${statusBadge(b.status)} ${b.status === "failed" && b.output ? html`<div class="small wrap">${b.output}</div>` : ""}</td>
 												<td class="right nowrap">${b.status === "ok" ? bytes(b.bytes) : ""}</td>
 												<td class="hide-sm small">
-													${name(b.destinationId)} ${b.status === "ok" ? html`<div class="muted mono nowrap">${b.setPath}</div>` : ""}
+													${name(b.destinationId)}${through(b.hostId)} ${b.status === "ok" ? html`<div class="muted mono nowrap">${b.setPath}</div>` : ""}
 												</td>
 												<td class="hide-sm small">${how(b)}</td>
 												<td class="right">
@@ -213,7 +232,7 @@ export function controllerBackupPage(input: {
 				<button class="button" type="submit" title="Recorded in the audit log.">Show recovery key</button>
 			</form>
 			<ol class="steps">
-				<li>Install the controller on the new machine and leave it stopped.</li>
+				<li>Install the controller on the new machine and stop it.</li>
 				<li>
 					Download the folder of one backup from the destination, with any tool that reaches it. Its name is in the list above and starts with
 					<code>rabbithop-controller/</code>.
@@ -233,8 +252,9 @@ export function controllerBackupPage(input: {
 				<li>Start the controller. Hosts connect again on their own when it answers at the address it had before.</li>
 			</ol>
 			<p class="muted small">
-				With Docker, run the same command in the controller's image with its data volume and the downloaded folder mounted. Hosts added after the backup was
-				made are unknown to it and join again like new ones.
+				Installed with the install script, run it as root and add <code>--force</code>, because the first start made an empty database. With Docker, run the
+				same command in the controller's image with its data volume and the downloaded folder mounted. Hosts added after the backup was made are unknown to it
+				and join again like new ones.
 			</p>
 		</section>`;
 }

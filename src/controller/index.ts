@@ -69,6 +69,8 @@ import { permissions, normalPath } from "./permissions.ts";
 import { loadFilesystemSettings } from "./db/filesystems.ts";
 import { REFRESH_MS, refreshTrends } from "./forecasts.ts";
 import { settingsRoutes } from "./routes/web/settings.ts";
+import { passkeyRoutes } from "./routes/web/passkeys.ts";
+import { ssoRoutes } from "./routes/web/sso.ts";
 
 const csp = (styleNonce: string | null) =>
 	[
@@ -169,7 +171,7 @@ export function createApp(
 	shareBackups: ShareBackups = new ShareBackups(hub),
 	network: NetworkChecks = new NetworkChecks(hub, (topic, data) => hub.publish(topic, data)),
 	openMetrics: OpenMetrics = new OpenMetrics(hub, new OpenMetricsStore(config.metrics), (topic, data) => hub.publish(topic, data)),
-	controllerBackups: ControllerBackups = new ControllerBackups((topic, data) => hub.publish(topic, data)),
+	controllerBackups: ControllerBackups = new ControllerBackups((topic, data) => hub.publish(topic, data), hub),
 ): Web<AppState> {
 	firewall.onReverted = (hostId, detail) => void alerting.firewallReverted(hostId, detail).catch(() => {});
 	controllerBackups.onFinished = (run) =>
@@ -217,6 +219,14 @@ export function createApp(
 		});
 	app.use("/login", posts(600_000, 20));
 	app.use("/login/2fa", posts(600_000, 10));
+	// Each try with a passkey is two requests: one for the challenge and one with the answer.
+	const passkeyPosts = posts(600_000, 40);
+	app.use((ctx, next) => (/^\/login(\/2fa)?\/passkey(\/options)?$/.test(routed(ctx)) ? passkeyPosts(ctx, next) : next()));
+	// Adding a passkey and linking single sign-on both check the password.
+	const proofPosts = posts(600_000, 10);
+	app.use((ctx, next) => (/^\/settings\/(passkeys\/options|sso\/link)$/.test(routed(ctx)) ? proofPosts(ctx, next) : next()));
+	// The provider calls this to end sessions. Each call is checked against its keys.
+	app.use("/login/sso/logout", posts(60_000, 60));
 	app.use("/setup", posts(600_000, 10));
 	app.use("/settings/password", posts(600_000, 10));
 	app.use("/settings/authenticator", posts(600_000, 10));
@@ -252,6 +262,9 @@ export function createApp(
 	agentRoutes(app, hub, backups.relay);
 	deployApiRoutes(app, hub, deployments);
 	accountRoutes(app);
+	passkeyRoutes(app);
+	// Before the accounts, so /accounts/sso is not read as an account's number.
+	ssoRoutes(app, hub);
 	accountsRoutes(app, hub);
 	settingsRoutes(app, hub);
 	stackRoutes(app, hub, deployments, updates, backups, scheduledRuns);
@@ -309,7 +322,7 @@ if (import.meta.main) {
 	const shareBackups = new ShareBackups(hub);
 	const metricStore = new OpenMetricsStore(config.metrics);
 	const openMetrics = new OpenMetrics(hub, metricStore, (topic, data) => hub.publish(topic, data));
-	const controllerBackups = new ControllerBackups((topic, data) => hub.publish(topic, data));
+	const controllerBackups = new ControllerBackups((topic, data) => hub.publish(topic, data), hub);
 	await controllerBackups.cleanUp();
 	const app = createApp(
 		hub,

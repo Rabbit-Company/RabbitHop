@@ -5,6 +5,9 @@ import { checkPassword, checkTotpCode, checkUsername } from "../../../shared/val
 import { APP_NAME } from "../../../shared/version.ts";
 import { checkCsrf, clientIp, field, formData, page, redirect, type Auth } from "../../auth.ts";
 import { config } from "../../config.ts";
+import { activeSso } from "../../sso.ts";
+import { passkeyCounts } from "../../db/passkeys.ts";
+import { linkedUsers } from "../../db/sso.ts";
 import { audit } from "../../db/audit.ts";
 import { listHosts } from "../../db/hosts.ts";
 import {
@@ -103,17 +106,21 @@ export function accountsRoutes(app: Web<AppState>, hub: Hub): void {
 		const names = new Map((await listHosts()).map((h) => [h.id, h.name]));
 		const hostLists = await allUserHosts();
 		const links = await pendingInvites();
+		const linked = await linkedUsers();
+		const passkeys = await passkeyCounts();
 		const rows = (await listUsers()).map((user) => ({
 			user,
 			hosts: (hostLists.get(user.id) ?? []).map((id) => names.get(id) ?? `host ${id}`),
 			link: links.get(user.id) ?? null,
+			sso: linked.has(user.id),
+			passkeys: passkeys.get(user.id) ?? 0,
 		}));
 		return render(
 			auth,
 			{
 				title: "Accounts",
 				crumbs: [{ label: "Datacenter", href: "/" }, { label: "Accounts" }],
-				actions: html`<a class="button primary" href="/accounts/new">New account</a>`,
+				actions: html`<a class="button" href="/accounts/sso">Single sign-on</a> <a class="button primary" href="/accounts/new">New account</a>`,
 			},
 			accountsPage({ rows, me: auth.user.id }),
 		);
@@ -258,15 +265,17 @@ export function accountsRoutes(app: Web<AppState>, hub: Hub): void {
 		return redirect("/accounts");
 	});
 
-	function inviteForm(username: string, kind: InviteKind, error?: string, secret = generateTOTPSecret()): Response {
+	async function inviteForm(token: string, username: string, kind: InviteKind, error?: string, secret = generateTOTPSecret()): Promise<Response> {
 		const uri = generateTOTPURI({ accountName: username, issuer: APP_NAME, secret });
-		return page(invitePage({ username, kind, secret, qr: toSVG(uri, { scale: 4 }), error }), error ? 400 : 200);
+		const provider = kind === "invite" ? ((await activeSso())?.provider ?? null) : null;
+		const sso = provider ? { href: `/invite/${encodeURIComponent(token)}/sso`, label: provider.label } : null;
+		return page(invitePage({ username, kind, secret, qr: toSVG(uri, { scale: 4 }), error, sso }), error ? 400 : 200);
 	}
 
 	app.get("/invite/:token", async (ctx) => {
 		const invite = await findInvite(ctx.params.token ?? "");
 		if (!invite) return page(inviteGonePage(), 404);
-		return inviteForm(invite.username, invite.kind);
+		return inviteForm(ctx.params.token ?? "", invite.username, invite.kind);
 	});
 
 	app.post("/invite/:token", async (ctx) => {
@@ -275,12 +284,13 @@ export function accountsRoutes(app: Web<AppState>, hub: Hub): void {
 		if (!invite) return page(inviteGonePage(), 404);
 		const form = await formData(ctx);
 		const secret = field(form, "secret");
-		if (!/^[A-Z2-7]{16,128}$/.test(secret)) return inviteForm(invite.username, invite.kind, "The authenticator key was damaged. Scan the new code.");
+		if (!/^[A-Z2-7]{16,128}$/.test(secret)) return inviteForm(token, invite.username, invite.kind, "The authenticator key was damaged. Scan the new code.");
 		const password = checkPassword(field(form, "password"));
-		if (!password.ok) return inviteForm(invite.username, invite.kind, password.error, secret);
+		if (!password.ok) return inviteForm(token, invite.username, invite.kind, password.error, secret);
 		const code = checkTotpCode(field(form, "code"));
 		const step = code.ok ? await matchedStep(code.value, secret) : null;
-		if (step === null) return inviteForm(invite.username, invite.kind, "That code did not work. Check the time on your phone and try the next code.", secret);
+		if (step === null)
+			return inviteForm(token, invite.username, invite.kind, "That code did not work. Check the time on your phone and try the next code.", secret);
 		const userId = await acceptInvite(token, { passwordHash: await hashPassword(password.value), totpSecret: secret, step });
 		if (userId === null) return page(inviteGonePage(), 404);
 		const session = await createSession(userId, { ip: clientIp(ctx), userAgent: ctx.req.headers.get("User-Agent") });

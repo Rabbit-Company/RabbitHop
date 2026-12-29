@@ -26,6 +26,7 @@ const LEVELS = `
 	GET /accounts admin
 	GET /accounts/:uid admin
 	GET /accounts/new admin
+	GET /accounts/sso admin
 	GET /activity view
 	GET /activity/panel view
 	GET /alerts view
@@ -98,8 +99,11 @@ const LEVELS = `
 	GET /hosts/new admin
 	GET /install.sh public
 	GET /invite/:token public
+	GET /invite/:token/sso public
 	GET /login public
 	GET /login/2fa public
+	GET /login/sso public
+	GET /login/sso/callback public
 	GET /metrics view
 	GET /metrics/alerts admin
 	GET /metrics/alerts/:aid admin
@@ -134,6 +138,8 @@ const LEVELS = `
 	POST /accounts/:uid/disable admin
 	POST /accounts/:uid/enable admin
 	POST /accounts/:uid/link admin
+	POST /accounts/sso admin
+	POST /accounts/sso/remove admin
 	POST /alerts/channels admin
 	POST /alerts/channels/:cid admin
 	POST /alerts/channels/:cid/delete admin
@@ -217,6 +223,11 @@ const LEVELS = `
 	POST /invite/:token public
 	POST /login public
 	POST /login/2fa public
+	POST /login/2fa/passkey public
+	POST /login/2fa/passkey/options public
+	POST /login/passkey public
+	POST /login/passkey/options public
+	POST /login/sso/logout public
 	POST /logout public
 	POST /metrics/alerts admin
 	POST /metrics/alerts/:aid admin
@@ -239,9 +250,14 @@ const LEVELS = `
 	POST /registries/:rid/delete admin
 	POST /settings view
 	POST /settings/authenticator view
+	POST /settings/passkeys view
+	POST /settings/passkeys/:pid/delete view
+	POST /settings/passkeys/options view
 	POST /settings/password view
 	POST /settings/sessions/end view
 	POST /settings/sessions/end-others view
+	POST /settings/sso/link view
+	POST /settings/sso/unlink view
 	POST /setup public
 	POST /updates/check operate
 	POST /ups admin

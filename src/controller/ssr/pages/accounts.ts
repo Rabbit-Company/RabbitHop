@@ -20,6 +20,18 @@ export interface AccountRow {
 	user: User;
 	hosts: string[];
 	link: { kind: InviteKind; expiresAt: string } | null;
+	/** Whether the account is linked to single sign-on, and how many passkeys it has. */
+	sso: boolean;
+	passkeys: number;
+}
+
+/** The ways an account can sign in, such as "password, 2 passkeys". */
+function ways(row: AccountRow): string {
+	const list: string[] = [];
+	if (row.user.hasPassword) list.push("password");
+	if (row.sso) list.push("single sign-on");
+	if (row.passkeys > 0) list.push(row.passkeys === 1 ? "1 passkey" : `${row.passkeys} passkeys`);
+	return list.join(", ");
 }
 
 function status(row: AccountRow): SafeHtml {
@@ -46,6 +58,7 @@ export function accountsPage(input: { rows: AccountRow[]; me: number }): SafeHtm
 					<th>Role</th>
 					<th>Hosts</th>
 					<th>Status</th>
+					<th class="hide-sm">Signs in with</th>
 					<th class="hide-sm">Created</th>
 				</tr>
 			</thead>
@@ -59,6 +72,7 @@ export function accountsPage(input: { rows: AccountRow[]; me: number }): SafeHtm
 							<td>${ROLE_NAME[row.user.role]}</td>
 							<td class="wrap">${hostsText(row)}</td>
 							<td>${status(row)}</td>
+							<td class="hide-sm small">${ways(row)}</td>
 							<td class="hide-sm" title="${dateTime(row.user.createdAt)}">${ago(row.user.createdAt)}</td>
 						</tr>`,
 				)}
@@ -219,7 +233,15 @@ export function accountPage(input: {
 		</div>`;
 }
 
-export function invitePage(input: { username: string; kind: InviteKind; secret: string; qr: string; error?: string }): string {
+export function invitePage(input: {
+	username: string;
+	kind: InviteKind;
+	secret: string;
+	qr: string;
+	error?: string;
+	/** Where a first invite can sign in with the provider in place of a password: the link and the provider's name. */
+	sso?: { href: string; label: string } | null;
+}): string {
 	return bare(
 		input.kind === "invite" ? "Set up your account" : "Reset your sign in",
 		html`<h1>${input.kind === "invite" ? "Set up your account" : "Set a new password"}</h1>
@@ -244,7 +266,16 @@ export function invitePage(input: { username: string; kind: InviteKind; secret: 
 				</fieldset>
 				<input type="hidden" name="secret" value="${input.secret}" />
 				<button class="button primary" type="submit">${input.kind === "invite" ? "Create my account" : "Save and sign in"}</button>
-			</form>`,
+			</form>
+			${
+				input.sso && input.kind === "invite"
+					? html`<div class="stack other-ways">
+							<p class="or"><span>or</span></p>
+							<a class="button" href="${input.sso.href}">Continue with ${input.sso.label}</a>
+							<p class="muted small">Your account is then opened by signing in at ${input.sso.label}, without a password or a code here.</p>
+						</div>`
+					: ""
+			}`,
 		input.error ? { kind: "error", text: input.error } : null,
 	);
 }

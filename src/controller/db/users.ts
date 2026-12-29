@@ -16,8 +16,10 @@ export interface User {
 	/** Sees every host, or only the hosts listed for it. Admins always see every host. */
 	allHosts: boolean;
 	disabled: boolean;
-	/** Invited, but no password and authenticator yet. */
+	/** Invited, but no way to sign in yet: no password and no single sign-on. */
 	pending: boolean;
+	/** Whether the account has a password and an authenticator. One set up through single sign-on has neither. */
+	hasPassword: boolean;
 }
 
 /** How pages read for one user, set on the Settings page. */
@@ -49,6 +51,7 @@ interface UserRow {
 	all_hosts: number | string;
 	disabled: number | string;
 	pending: number | string | boolean;
+	has_password: number | string | boolean;
 	network_unit: string;
 	size_unit: string;
 	theme: string;
@@ -68,6 +71,7 @@ function toUser(row: UserRow): User {
 		allHosts: Number(row.all_hosts) === 1,
 		disabled: Number(row.disabled) === 1,
 		pending: row.pending === true || Number(row.pending) === 1,
+		hasPassword: row.has_password === true || Number(row.has_password) === 1,
 		prefs: {
 			networkUnit: isNetworkUnit(row.network_unit) ? row.network_unit : d.networkUnit,
 			sizeUnit: isSizeUnit(row.size_unit) ? row.size_unit : d.sizeUnit,
@@ -79,10 +83,11 @@ function toUser(row: UserRow): User {
 	};
 }
 
-/** The columns toUser reads. An account is pending until its invite gave it a password. */
+/** The columns toUser reads. An account is pending until its invite gave it a password or linked it to single sign-on. */
 const userColumns = () =>
 	sql`id, username, role, created_at, network_unit, size_unit, theme, time_zone, clock, chart_range, all_hosts, disabled,
-		CASE WHEN password_hash = '' THEN 1 ELSE 0 END AS pending`;
+		CASE WHEN password_hash = '' AND NOT EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = users.id) THEN 1 ELSE 0 END AS pending,
+		CASE WHEN password_hash = '' THEN 0 ELSE 1 END AS has_password`;
 
 export async function countUsers(): Promise<number> {
 	const [row] = await sql`SELECT COUNT(*) AS n FROM users`;
@@ -145,14 +150,27 @@ function sessionExpiry(): Date {
 	return new Date(Date.now() + config.auth.sessionDays * 86_400_000);
 }
 
-/** Starts a session that only allows the 2FA step and expires in 15 minutes unless the code follows. */
-export async function createSession(userId: number, meta: { ip: string | null; userAgent: string | null }): Promise<string> {
+/**
+ * Starts a session that only allows the 2FA step and expires in 15 minutes unless the code follows.
+ * `ssoSid` marks a session that came from single sign-on, with the provider's id for it when it gave one, so the
+ * provider can end it.
+ */
+export async function createSession(userId: number, meta: { ip: string | null; userAgent: string | null; ssoSid?: string }): Promise<string> {
 	const token = randomToken();
 	const expires = new Date(Date.now() + PENDING_MS);
 	await sql`
-		INSERT INTO sessions (id, user_id, csrf, mfa_pending, ip, user_agent, expires_at)
-		VALUES (${hashToken(token)}, ${userId}, ${randomToken(24)}, 1, ${meta.ip}, ${meta.userAgent?.slice(0, 300) ?? null}, ${timestamp(expires)})`;
+		INSERT INTO sessions (id, user_id, csrf, mfa_pending, ip, user_agent, expires_at, sso_sid)
+		VALUES (${hashToken(token)}, ${userId}, ${randomToken(24)}, 1, ${meta.ip}, ${meta.userAgent?.slice(0, 300) ?? null}, ${timestamp(expires)},
+			${meta.ssoSid ?? null})`;
 	return token;
+}
+
+/** A signed in session by its stored id, the hash of its cookie. */
+export async function findSessionById(id: string): Promise<Session | null> {
+	const [row] = await sql`
+		SELECT user_id, csrf, mfa_pending, expires_at FROM sessions WHERE id = ${id} AND mfa_pending = 0 AND expires_at > ${timestamp(new Date())}`;
+	if (!row) return null;
+	return { userId: Number(row.user_id), csrf: row.csrf, mfaPending: false, expiresAt: iso(row.expires_at) };
 }
 
 export async function findSession(token: string): Promise<Session | null> {
@@ -293,7 +311,8 @@ const INVITE_MS = 24 * 3_600_000;
 
 /**
  * Makes a one-time link token for an account, valid for 24 hours. An earlier link of the account stops working.
- * A reset also clears the password and authenticator and ends the account's sessions, so only the new link can sign in.
+ * A reset also clears the password, the authenticator, the passkeys and the link to single sign-on, and ends the
+ * account's sessions, so only the new link can sign in.
  */
 export async function createInvite(userId: number, kind: InviteKind, createdBy: number): Promise<{ token: string; expiresAt: string; csrfs: string[] }> {
 	const token = randomToken();
@@ -304,6 +323,8 @@ export async function createInvite(userId: number, kind: InviteKind, createdBy: 
 			await tx`DELETE FROM user_invites WHERE user_id = ${userId}`;
 			if (kind === "reset") {
 				await tx`UPDATE users SET password_hash = '', totp_secret = '', totp_last_step = 0 WHERE id = ${userId}`;
+				await tx`DELETE FROM passkeys WHERE user_id = ${userId}`;
+				await tx`DELETE FROM user_identities WHERE user_id = ${userId}`;
 				const rows = await tx`DELETE FROM sessions WHERE user_id = ${userId} RETURNING csrf`;
 				csrfs = rows.map((r: { csrf: string }) => r.csrf);
 			}
@@ -361,6 +382,35 @@ export async function acceptInvite(token: string, input: { passwordHash: string;
 		}),
 	).catch((err) => {
 		if (err instanceof Error && err.message === "account disabled") return null;
+		throw err;
+	});
+}
+
+/**
+ * Uses an invite once by linking its account to a single sign-on identity, in place of a password and an authenticator.
+ * Null when the link is gone, "taken" when another account already signs in with that identity.
+ */
+export async function acceptInviteWithIdentity(
+	token: string,
+	identity: { issuer: string; subject: string; email: string | null },
+): Promise<number | "taken" | null> {
+	return withWriteLock(() =>
+		sql.begin(async (tx) => {
+			const [row] = await tx`
+			DELETE FROM user_invites WHERE token_hash = ${hashToken(token)} AND kind = 'invite' AND expires_at > ${timestamp(new Date())} RETURNING user_id`;
+			if (!row) return null;
+			const userId = Number(row.user_id);
+			const [user] = await tx`SELECT id FROM users WHERE id = ${userId} AND disabled = 0`;
+			if (!user) throw new Error("undo:gone");
+			const [other] = await tx`SELECT user_id FROM user_identities WHERE issuer = ${identity.issuer} AND subject = ${identity.subject}`;
+			if (other) throw new Error("undo:taken");
+			await tx`INSERT INTO user_identities (user_id, issuer, subject, email) VALUES (${userId}, ${identity.issuer}, ${identity.subject}, ${identity.email})`;
+			return userId;
+		}),
+	).catch((err) => {
+		// Thrown to undo the transaction, so the invite stays usable.
+		if (err instanceof Error && err.message === "undo:gone") return null;
+		if (err instanceof Error && err.message === "undo:taken") return "taken" as const;
 		throw err;
 	});
 }

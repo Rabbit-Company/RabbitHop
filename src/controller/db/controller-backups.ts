@@ -21,6 +21,8 @@ export async function controllerBackupKey(): Promise<{ key: string; created: boo
 /** When and where the controller backs itself up. There is one, or none. */
 export interface ControllerPlan {
 	destinationId: number;
+	/** The host whose agent writes the backup to the destination, or null when the controller does so itself. */
+	hostId: number | null;
 	schedule: string;
 	keepDaily: number;
 	keepWeekly: number;
@@ -34,6 +36,8 @@ export interface ControllerPlan {
 export interface ControllerBackup {
 	id: number;
 	destinationId: number;
+	/** The host this backup was sent through, which is also the one that can delete it. */
+	hostId: number | null;
 	/** The folder of this backup at the destination. */
 	setPath: string;
 	status: JobStatus;
@@ -51,6 +55,7 @@ export interface ControllerBackup {
 function toPlan(r: any): ControllerPlan {
 	return {
 		destinationId: Number(r.destination_id),
+		hostId: r.host_id === null || r.host_id === undefined ? null : Number(r.host_id),
 		schedule: r.schedule,
 		keepDaily: Number(r.keep_daily),
 		keepWeekly: Number(r.keep_weekly),
@@ -63,16 +68,16 @@ function toPlan(r: any): ControllerPlan {
 
 export async function getControllerPlan(): Promise<ControllerPlan | null> {
 	const [r] = await sql`
-		SELECT destination_id, schedule, keep_daily, keep_weekly, keep_monthly, include_metrics, enabled, next_run_at FROM controller_backup_plan WHERE id = 1`;
+		SELECT destination_id, host_id, schedule, keep_daily, keep_weekly, keep_monthly, include_metrics, enabled, next_run_at FROM controller_backup_plan WHERE id = 1`;
 	return r ? toPlan(r) : null;
 }
 
 export async function saveControllerPlan(plan: ControllerPlan): Promise<void> {
 	const next = plan.nextRunAt ? timestamp(new Date(plan.nextRunAt)) : null;
 	await sql`
-		INSERT INTO controller_backup_plan (id, destination_id, schedule, keep_daily, keep_weekly, keep_monthly, include_metrics, enabled, next_run_at)
-		VALUES (1, ${plan.destinationId}, ${plan.schedule}, ${plan.keepDaily}, ${plan.keepWeekly}, ${plan.keepMonthly}, ${plan.includeMetrics ? 1 : 0}, ${plan.enabled ? 1 : 0}, ${next})
-		ON CONFLICT (id) DO UPDATE SET destination_id = excluded.destination_id, schedule = excluded.schedule, keep_daily = excluded.keep_daily,
+		INSERT INTO controller_backup_plan (id, destination_id, host_id, schedule, keep_daily, keep_weekly, keep_monthly, include_metrics, enabled, next_run_at)
+		VALUES (1, ${plan.destinationId}, ${plan.hostId}, ${plan.schedule}, ${plan.keepDaily}, ${plan.keepWeekly}, ${plan.keepMonthly}, ${plan.includeMetrics ? 1 : 0}, ${plan.enabled ? 1 : 0}, ${next})
+		ON CONFLICT (id) DO UPDATE SET destination_id = excluded.destination_id, host_id = excluded.host_id, schedule = excluded.schedule, keep_daily = excluded.keep_daily,
 			keep_weekly = excluded.keep_weekly, keep_monthly = excluded.keep_monthly, include_metrics = excluded.include_metrics, enabled = excluded.enabled,
 			next_run_at = excluded.next_run_at`;
 }
@@ -85,6 +90,7 @@ function toBackup(r: any): ControllerBackup {
 	return {
 		id: Number(r.id),
 		destinationId: Number(r.destination_id),
+		hostId: r.host_id === null || r.host_id === undefined ? null : Number(r.host_id),
 		setPath: r.set_path,
 		status: r.status,
 		trigger: r.trigger,
@@ -99,17 +105,18 @@ function toBackup(r: any): ControllerBackup {
 }
 
 const columns = () =>
-	sql`b.id, b.destination_id, b.set_path, b.status, b.trigger, b.include_metrics, b.bytes, b.output, u.username, b.started_at, b.finished_at, b.deleted_at`;
+	sql`b.id, b.destination_id, b.host_id, b.set_path, b.status, b.trigger, b.include_metrics, b.bytes, b.output, u.username, b.started_at, b.finished_at, b.deleted_at`;
 
 export async function createControllerBackup(input: {
 	destinationId: number;
+	hostId: number | null;
 	trigger: "schedule" | "manual";
 	includeMetrics: boolean;
 	userId: number | null;
 }): Promise<number> {
 	const [r] = await sql`
-		INSERT INTO controller_backups (destination_id, set_path, status, trigger, include_metrics, user_id)
-		VALUES (${input.destinationId}, '', 'running', ${input.trigger}, ${input.includeMetrics ? 1 : 0}, ${input.userId})
+		INSERT INTO controller_backups (destination_id, host_id, set_path, status, trigger, include_metrics, user_id)
+		VALUES (${input.destinationId}, ${input.hostId}, '', 'running', ${input.trigger}, ${input.includeMetrics ? 1 : 0}, ${input.userId})
 		RETURNING id`;
 	return Number(r.id);
 }

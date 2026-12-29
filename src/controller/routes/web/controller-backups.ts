@@ -1,6 +1,6 @@
 import type { Web } from "@rabbit-company/web";
 import { checkCsrf, clientIp, field, formData, page, redirect } from "../../auth.ts";
-import { CONTROLLER_BACKUP_TOPIC, type ControllerBackups } from "../../controller-backups.ts";
+import { canMount, CANNOT_MOUNT, CONTROLLER_BACKUP_TOPIC, type ControllerBackups } from "../../controller-backups.ts";
 import { audit } from "../../db/audit.ts";
 import { destinationInUse, getDestination, listDestinations } from "../../db/backups.ts";
 import {
@@ -11,6 +11,7 @@ import {
 	saveControllerPlan,
 	type ControllerPlan,
 } from "../../db/controller-backups.ts";
+import { getHost, listHosts } from "../../db/hosts.ts";
 import { isPostgres } from "../../db/index.ts";
 import type { Hub } from "../../hub.ts";
 import { ApiError, notFound } from "../../lib/errors.ts";
@@ -41,6 +42,8 @@ export function controllerBackupRoutes(app: Web<AppState>, hub: Hub, backups: Co
 			recoveryKey: note?.recoveryKey ?? null,
 			shared,
 			destinations: await listDestinations(),
+			hosts: (await listHosts()).map((host) => ({ id: host.id, name: host.name, online: hub.isOnline(host.id) })),
+			canMount: canMount(),
 			backups: await listControllerBackups(),
 			running: backups.busy,
 			postgres: isPostgres,
@@ -69,6 +72,14 @@ export function controllerBackupRoutes(app: Web<AppState>, hub: Hub, backups: Co
 		checkCsrf(auth, form);
 		const destination = await getDestination(Number(field(form, "destination")));
 		if (!destination) throw notFound("This destination does not exist.");
+		// Who writes the backup to the destination: the controller, or the agent of a host.
+		const via = field(form, "via");
+		const host = via === "" ? null : await getHost(Number(via));
+		if (via !== "" && !host) throw notFound("This host does not exist.");
+		if (!host && !canMount() && (destination.config.kind === "smb" || destination.config.kind === "nfs")) {
+			flash(auth, { kind: "error", text: CANNOT_MOUNT.replace(" on the Controller backup page.", " under Sent by.") });
+			return redirect(HOME);
+		}
 		const preset = field(form, "preset");
 		const schedule = checkSchedule(preset === "custom" ? field(form, "cron") : preset);
 		if (!schedule.ok) {
@@ -79,6 +90,7 @@ export function controllerBackupRoutes(app: Web<AppState>, hub: Hub, backups: Co
 		const enabled = field(form, "enabled") === "1";
 		const plan: ControllerPlan = {
 			destinationId: destination.id,
+			hostId: host?.id ?? null,
 			schedule: schedule.value,
 			keepDaily: count("keep_daily", 365),
 			keepWeekly: count("keep_weekly", 520),
@@ -96,10 +108,14 @@ export function controllerBackupRoutes(app: Web<AppState>, hub: Hub, backups: Co
 		if (field(form, "intent") === "run") {
 			try {
 				await backups.start(
-					{ destinationId: destination.id, includeMetrics: plan.includeMetrics, trigger: "manual", plan },
+					{ destinationId: destination.id, hostId: plan.hostId, includeMetrics: plan.includeMetrics, trigger: "manual", plan },
 					{ id: auth.user.id, ip: clientIp(ctx) },
 				);
-				flash(auth, { kind: "ok", text: `Backing the controller up to ${destination.name}. The list below shows how it went.`, recoveryKey } as KeyFlash);
+				flash(auth, {
+					kind: "ok",
+					text: `Backing the controller up to ${destination.name}${host ? ` through ${host.name}` : ""}. The list below shows how it went.`,
+					recoveryKey,
+				} as KeyFlash);
 			} catch (err) {
 				if (!(err instanceof ApiError)) throw err;
 				flash(auth, { kind: "error", text: err.message });

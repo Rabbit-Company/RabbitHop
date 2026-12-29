@@ -96,6 +96,8 @@ Agents connect out to the controller, so hosts behind NAT work and no agent port
 
 - Mandatory authenticator codes, a guarded first run setup and an audit log of every action
 - Accounts for other people with three roles (admin, operator, viewer), limited to all hosts or only some, set up through a one time invite link
+- Passkeys that sign in with a fingerprint, face or PIN, and security keys as the second step in place of the code
+- Single sign-on with any OpenID Connect provider, such as Authentik, Authelia, Keycloak, Pocket ID or Entra ID, for accounts that are linked to it
 - Change your password or move to a new authenticator app, and sign out other browsers
 - Agents connect out to the controller, so no port is opened on the hosts
 - Secrets and .env files encrypted at rest
@@ -178,7 +180,7 @@ Back up `/var/lib/rabbithop`, or the `data` volume with Docker, before you updat
 
 The controller asks GitHub for the latest release every `UPDATE_CHECK_HOURS`. When a newer one is out, the Updates page shows it with the release notes and the command for how this controller was installed, the footer of every page says so, and the "RabbitHop update available" alert fires once. It never installs anything on its own. Set `CONTROLLER_UPDATE_CHECK=false` to turn the check off.
 
-- **Installed with the script:** run the install command again. It installs the latest release and keeps your settings. Add `VERSION=v1.6.0` to pick a release.
+- **Installed with the script:** run the install command again. It installs the latest release and keeps your settings. Add `VERSION=v1.7.0` to pick a release.
 - **With Docker:** `git pull`, then `docker compose up -d --build`. The `data` volume is kept.
 - **From source:** `git pull`, `bun install`, then restart it.
 
@@ -433,7 +435,7 @@ The controller's database holds every stack with its versions and .env values, t
 - **Chart history:** left out unless you tick it. The metrics of hosts, containers, endpoints and UPS units are most of the database, and the charts fill again without them.
 - **SQLite:** the copy is made with `VACUUM INTO` by a second process over its own connection, so it is consistent and the controller keeps answering while a large database is read. It is checked with `PRAGMA quick_check` before it is sent. The copy is written beside the database first, so the disk needs room for it.
 - **PostgreSQL:** the controller runs `pg_dump` in its custom format, which has to be installed where the controller runs and be at least as new as the server. The Docker image does not include it. Without it the backup fails and says so, and backing the database up with your own tooling plus a copy of `secret.key` does the same job.
-- **Destinations:** the controller sends the backup itself, not an agent. S3 storage works everywhere. A folder destination is a folder on the controller's machine, which guards against a bad change but not against losing that machine. SMB and NFS are mounted by the controller, which needs root and `cifs-utils` or `nfs-common`, so not in the Docker image.
+- **Who sends it:** the controller by default. It reaches S3 storage everywhere, and a folder destination is then a folder on the controller's machine, which guards against a bad change but not against losing that machine. An SMB share or an NFS export has to be mounted, which only root may do, and neither the service of the install script nor the Docker image runs as root. For those, choose a host under **Sent by**: its agent mounts the share, or writes the folder on that host, and deletes old backups there. The backup is encrypted before it leaves the controller, so the host stores it without being able to read it. The host needs agent 1.7.0 or newer, has to be online when a backup runs, and gets the destination's storage credentials like any host that backs up to it.
 - **A destination of its own:** hosts that back up to a destination hold its storage credentials. They cannot read the controller's backups, but someone who takes over such a host could delete them. A bucket or share with its own credentials, used only for the controller, rules that out, and the page says when the chosen destination is shared.
 - **Retention and alerts:** the same daily, weekly and monthly retention as stacks. A failed backup raises the **Backup failed** alert.
 
@@ -637,9 +639,21 @@ Below the display settings:
 
 - **Password**: needs the current password. Every other session is signed out.
 - **Authenticator app**: scan a new code, then confirm with the current password and a code from the new app. The old app keeps working until then.
+- **Passkeys**: see below.
+- **Single sign-on**: shown when an admin has set a provider up. Link your account to it, or unlink it. See [Single sign-on](#single-sign-on).
 - **Signed in sessions**: every browser signed in to your account, with its address and when it expires. Sign out one, or all but this one.
 
-Password and authenticator changes allow 10 attempts per 10 minutes, and every change is in the audit log.
+Password and authenticator changes, adding a passkey and linking single sign-on allow 10 attempts per 10 minutes, and every change is in the audit log.
+
+### Passkeys
+
+A passkey signs you in with the fingerprint, face or PIN of a device, without typing your password and code. Add one under **Settings**, **Passkeys**: give it a name, type your current password and follow the browser. Passkeys from a phone, a laptop, a password manager and hardware security keys all work, up to 20 per account.
+
+- **Sign in with a passkey** on the sign in page needs nothing else. The device has to check who is holding it, because that one step stands in for both the password and the code.
+- **A security key that does not check its holder**, such as one without a PIN, cannot sign in on its own. It works as the second step after your password, in place of the authenticator code: the code page offers **Use a passkey or security key**.
+- Your password and authenticator app keep working, so a lost device does not lock you out. Remove the passkey of a lost device under Settings. A reset link from an admin removes all of them.
+- Passkeys are bound to the address RabbitHop is opened at. Browsers only offer them over https at a name, or on `localhost`, so they need `DOMAIN` set to such an address. A controller reached by IP address or over plain http has none, and the Settings page says why.
+- Nothing about the device is asked for or stored, only its public key, the name you gave it and when it was last used.
 
 ## Accounts
 
@@ -652,7 +666,8 @@ Admins open **Accounts** from the menu under their name. **New account** asks fo
 | Admin    | Everything else: adding and removing hosts, the firewall, disks and RAID, shares, UPS, OS updates and reboots, alerts, backup destinations, registries, the audit log and accounts. |
 
 - **Hosts**: an account sees all hosts, including ones added later, or only the hosts ticked for it. Other hosts are hidden everywhere: in the tree, the overview, Backups, Updates and Alerts, and their pages answer as if they did not exist. Pages about every host at once, such as UPS, are hidden as well. Admins always see every host.
-- **Reset**: for a lost phone or a forgotten password, **Reset and make a link** clears both, signs the person out everywhere and gives a new link to set them again.
+- **Reset**: for a lost phone or a forgotten password, **Reset and make a link** clears both, removes the account's passkeys and its link to single sign-on, signs the person out everywhere and gives a new link to set a password and an authenticator again.
+- **Signs in with**: the list shows how each account can sign in: password, single sign-on and how many passkeys.
 - **Turn off**: stops an account from signing in and signs it out, but keeps it for later.
 - **Delete**: removes the account. The audit log keeps what it did.
 
@@ -660,11 +675,31 @@ Give Operator only to people you would trust with root on those hosts: a stack c
 
 You cannot change your own role, turn off or delete your own account, so there is always an admin left. A change of role or hosts applies to open pages within seconds. Every account change is in the audit log.
 
+### Single sign-on
+
+People can sign in at an OpenID Connect provider you already run, such as Authentik, Authelia, Keycloak, Pocket ID, Zitadel, Entra ID or Google, in place of their password and code here. Admins set it up under **Accounts**, **Single sign-on**:
+
+1. At the provider, register RabbitHop as a web application with the authorization code grant. Give it the **Redirect URI** the page shows, `https://<your controller>/login/sso/callback`, and optionally the **Back-channel logout URI**, `https://<your controller>/login/sso/logout`.
+2. On the page, fill in the name for the button, the provider's issuer address, the client ID and the client secret, and save. The settings are checked against the provider before they are saved, and the secret is stored encrypted.
+
+The sign in page then offers **Continue with** and the name you chose.
+
+- **Who can sign in:** only accounts that exist here. Signing in at the provider never creates an account, and an account is never matched by email address. An account is linked by its owner under **Settings**, **Single sign-on**, which asks for the current password first, or when an invite is opened: the invite page offers the provider next to choosing a password. Role and hosts stay what the admin set.
+- **Accounts set up through an invite at the provider** have no password and no authenticator here. They cannot add passkeys here, and actions that ask for an authenticator code, creating and deleting RAID arrays, are closed to them. A reset link gives such an account a password and an authenticator, and unlinks it.
+- **No code is asked for** after a sign in at the provider, so the provider is the only lock. Require a second step there.
+- **Signing out at the provider** ends the sessions here that came from it, when the back-channel logout address is registered. Sessions that signed in with a password or a passkey are left alone.
+- **Turning it off or removing it** stops new sign ins at once. Accounts stay linked, so the same provider can be set up again later. Unlinking an account ends its sessions that came from the provider.
+- **Needs:** the provider and RabbitHop both at an https address, with `DOMAIN` set to RabbitHop's. One provider can be set up.
+
+A login is tied to the browser that started it, with PKCE, a state and a nonce, and the provider's answer is checked against its published keys.
+
 ## Security
 
 The agent talks to the Docker socket, which is equal to root on that host. Whoever controls the controller controls every host, so:
 
-- Every account needs a password and an authenticator code. A code can be used once.
+- Every account signs in with a password and an authenticator code, with a passkey whose device checked who holds it, or at the single sign-on provider an admin set up. A code can be used once.
+- Adding a passkey and linking single sign-on both ask for the current password, so a session left open cannot add a way in of its own. Passkeys only answer at the address of the controller, which keeps a look-alike page from using them.
+- Single sign-on never creates accounts and never matches by email address. An account is opened only by the identity that was linked to it.
 - Every request is checked against the account's role and hosts before it reaches the page. A new page is closed to viewers unless it is opened on purpose, and a test fails when a page has no level set.
 - Invite and reset links are stored only as digests, work once and expire after 24 hours.
 - Changing the password signs out every other session, and other sessions can be signed out from Settings at any time.

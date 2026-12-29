@@ -9,6 +9,8 @@ import { keepSet } from "./backups.ts";
 import { config } from "./config.ts";
 import { audit } from "./db/audit.ts";
 import { getDestination } from "./db/backups.ts";
+import { getHost } from "./db/hosts.ts";
+import { AgentStore, type AgentLink } from "./lib/agent-store.ts";
 import {
 	controllerBackupKey,
 	createControllerBackup,
@@ -46,7 +48,13 @@ const gzip = () => new CompressionStream("gzip") as unknown as TransformStream<U
 
 type User = { id: number | null; ip: string | null };
 /** Where a backup goes. The destination's own key is left out on purpose: see `controllerBackupKey`. */
-type Target = { name: string; config: DestinationConfig };
+type Target = { name: string; config: DestinationConfig; hostId: number | null };
+
+/** Whether this controller may mount a share itself, which only root may. The script's service and the Docker image do not run as root. */
+export const canMount = (): boolean => process.getuid?.() === 0;
+
+export const CANNOT_MOUNT =
+	"The controller does not run as root, so it cannot mount an SMB share or an NFS export itself. Choose a host that sends the backup on the Controller backup page.";
 
 function stamp(d: Date): string {
 	return d.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
@@ -187,7 +195,25 @@ export class ControllerBackups {
 	private current: { id: number; done: Promise<void> } | null = null;
 	private starting = false;
 
-	constructor(private readonly publish: (topic: string, data: string) => void = () => {}) {}
+	constructor(
+		private readonly publish: (topic: string, data: string) => void = () => {},
+		/** The way to the agents, for a backup that is sent through a host. */
+		private readonly hub: AgentLink | null = null,
+	) {}
+
+	/**
+	 * Opens the destination, through a host when one was chosen. The controller itself only reaches S3 storage and a folder
+	 * of its own machine in most installs: a share has to be mounted, and neither the service nor the Docker image runs as root.
+	 */
+	private async open(destination: Target): Promise<Store> {
+		if (destination.hostId !== null) {
+			const host = await getHost(destination.hostId);
+			if (!host || !this.hub) throw new Error("The host this backup is sent through is gone. Choose another on the Controller backup page.");
+			return AgentStore.open(this.hub, host, destination.config);
+		}
+		if (!canMount() && (destination.config.kind === "smb" || destination.config.kind === "nfs")) throw new Error(CANNOT_MOUNT);
+		return openStore(destination.config);
+	}
 
 	/** The backup that is running, if one is. */
 	get runningId(): number | null {
@@ -216,7 +242,7 @@ export class ControllerBackups {
 	}
 
 	async start(
-		input: { destinationId: number; includeMetrics: boolean; trigger: "schedule" | "manual"; plan?: ControllerPlan | null },
+		input: { destinationId: number; hostId?: number | null; includeMetrics: boolean; trigger: "schedule" | "manual"; plan?: ControllerPlan | null },
 		user: User,
 	): Promise<number> {
 		if (this.busy) throw new ApiError(409, "busy", "A backup of the controller is already running.");
@@ -226,6 +252,7 @@ export class ControllerBackups {
 			if (!destination) throw notFound("This destination does not exist.");
 			const id = await createControllerBackup({
 				destinationId: destination.id,
+				hostId: input.hostId ?? null,
 				trigger: input.trigger,
 				includeMetrics: input.includeMetrics,
 				userId: user.id,
@@ -233,7 +260,7 @@ export class ControllerBackups {
 			const setPath = `${CONTROLLER_FOLDER}/${stamp(new Date())}-${id}`;
 			await setControllerBackupPath(id, setPath);
 			await audit({ userId: user.id, action: "controller.backup", target: destination.name, ip: user.ip });
-			const target = { name: destination.name, config: destination.config };
+			const target = { name: destination.name, config: destination.config, hostId: input.hostId ?? null };
 			const done = this.run(id, target, setPath, input.includeMetrics, input.plan ?? null).finally(() => {
 				this.current = null;
 				this.changed();
@@ -267,7 +294,7 @@ export class ControllerBackups {
 	/** Writes one backup into its folder at the destination and returns its size there. A backup that fails leaves no folder behind. */
 	private async write(destination: Target, setPath: string, includeMetrics: boolean): Promise<number> {
 		const { key } = await controllerBackupKey();
-		const store = await openStore(destination.config);
+		const store = await this.open(destination);
 		const work = await mkdtemp(join(workFolder(), TEMP_PREFIX));
 		try {
 			const database = isPostgres ? "postgres" : "sqlite";
@@ -303,7 +330,7 @@ export class ControllerBackups {
 		const destination = await getDestination(backup.destinationId);
 		// The folder name comes from the database. This keeps a damaged row from naming anything but a backup of the controller.
 		if (destination && backup.deletedAt === null && /^rabbithop-controller\/\d{8}-\d{6}-\d+$/.test(backup.setPath)) {
-			const store = await openStore(destination.config);
+			const store = await this.open({ name: destination.name, config: destination.config, hostId: backup.hostId });
 			try {
 				await store.remove(backup.setPath);
 			} finally {
@@ -334,7 +361,10 @@ export class ControllerBackups {
 		if (!plan || !plan.enabled || !plan.nextRunAt || Date.parse(plan.nextRunAt) > now.getTime() || this.busy) return false;
 		await setControllerNextRun(nextRun(plan.schedule, now));
 		try {
-			await this.start({ destinationId: plan.destinationId, includeMetrics: plan.includeMetrics, trigger: "schedule", plan }, { id: null, ip: null });
+			await this.start(
+				{ destinationId: plan.destinationId, hostId: plan.hostId, includeMetrics: plan.includeMetrics, trigger: "schedule", plan },
+				{ id: null, ip: null },
+			);
 			return true;
 		} catch (err) {
 			logger.warn(`The scheduled backup of the controller did not start: ${(err as Error).message}`);

@@ -99,8 +99,12 @@ export function requiredRule(method: string, path: string): Rule {
 	return { level: m === "GET" ? "view" : "admin" };
 }
 
-/** Pages anyone may open, and endpoints with their own checks: sign in, invites, the agent's, the deploy tokens' and the live socket. */
-const PUBLIC = /^\/(health|favicon\.svg|assets\/.*|login(\/2fa)?|logout|setup|invite\/[^/]+|install\.sh|downloads\/[^/]+|api\/agent\/.*|api\/v1\/.*|ws)$/;
+/**
+ * Pages anyone may open, and endpoints with their own checks: sign in with a password, a passkey or the provider,
+ * invites, the agent's, the deploy tokens' and the live socket.
+ */
+const PUBLIC =
+	/^\/(health|favicon\.svg|assets\/.*|login(\/2fa)?|login(\/2fa)?\/passkey(\/options)?|login\/sso(\/callback|\/logout)?|logout|setup|invite\/[^/]+(\/sso)?|install\.sh|downloads\/[^/]+|api\/agent\/.*|api\/v1\/.*|ws)$/;
 
 export function isPublic(path: string): boolean {
 	return PUBLIC.test(path);

@@ -4027,3 +4027,39 @@ form[data-denied]:not(:has(:is(input:not([type="hidden"]), select, textarea))) {
 		padding-left: 0;
 	}
 }
+
+/* Other ways to sign in, under the password form. */
+.other-ways {
+	gap: 12px;
+}
+
+.other-ways .button {
+	justify-content: center;
+	text-align: center;
+}
+
+.or {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin: 0;
+	color: var(--muted);
+	font-size: 0.85rem;
+}
+
+.or::before,
+.or::after {
+	content: "";
+	flex: 1;
+	border-top: 1px solid var(--border);
+}
+
+.inline-error {
+	margin: 0;
+	color: var(--bad);
+	font-size: 0.9rem;
+}
+
+.inline-error[hidden] {
+	display: none;
+}

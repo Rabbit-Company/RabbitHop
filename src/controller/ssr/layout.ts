@@ -283,10 +283,11 @@ export function shell(options: ShellOptions, content: SafeHtml): string {
 }
 
 /** Pages without the host tree: setup, sign in and errors. */
-export function bare(title: string, content: SafeHtml, flash?: Flash | null): string {
+/** `refresh` sends the browser on to a path of this site at once, as a navigation of its own. */
+export function bare(title: string, content: SafeHtml, flash?: Flash | null, refresh?: string): string {
 	return `<!doctype html>${html`<html lang="en">
 		<head>
-			${head(title)}
+			${head(title)} ${refresh ? html`<meta http-equiv="refresh" content="0;url=${refresh}" />` : ""}
 		</head>
 		<body class="bare">
 			<main class="card-page">
