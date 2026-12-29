@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>RabbitHop vs Komodo: two ways to manage many Docker hosts</title>
+		<meta
+			name="description"
+			content="RabbitHop and Komodo side by side: agents, image updates, backups, monitoring, automation and what each needs to run. An honest look at the closest rival."
+		/>
+		<meta property="og:type" content="website" />
+		<meta property="og:title" content="RabbitHop vs Komodo" />
+		<meta
+			property="og:description"
+			content="RabbitHop and Komodo side by side: agents, image updates, backups, monitoring, automation and what each needs to run. An honest look at the closest rival."
+		/>
+		<meta property="og:url" content="https://rabbithop.org/vs-komodo" />
+		<meta property="og:site_name" content="RabbitHop" />
+		<meta property="og:image" content="https://rabbithop.org/og.png" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<link rel="canonical" href="https://rabbithop.org/vs-komodo" />
+		<meta name="theme-color" content="#2563eb" />
+		<link rel="icon" href="logo.svg" type="image/svg+xml" />
+		<link rel="stylesheet" href="style.css" />
+		<script type="application/ld+json">
+			{
+				"@context": "https://schema.org",
+				"@type": "BreadcrumbList",
+				"itemListElement": [
+					{
+						"@type": "ListItem",
+						"position": 1,
+						"name": "RabbitHop",
+						"item": "https://rabbithop.org/"
+					},
+					{
+						"@type": "ListItem",
+						"position": 2,
+						"name": "Compare",
+						"item": "https://rabbithop.org/compare"
+					},
+					{
+						"@type": "ListItem",
+						"position": 3,
+						"name": "Komodo",
+						"item": "https://rabbithop.org/vs-komodo"
+					}
+				]
+			}
+		</script>
+	</head>
+	<body>
+		<a class="skip" href="#main">Skip to content</a>
+
+		<header class="wrap site-header">
+			<a class="brand" href="./"><img src="logo.svg" alt="" width="32" height="32" />RabbitHop</a>
+			<nav class="site-nav" aria-label="Main">
+				<a class="link" href="./#how">How it works</a>
+				<a class="link" href="./#features">Features</a>
+				<a class="link" href="compare.html" aria-current="page">Compare</a>
+				<a class="link" href="./#install">Install</a>
+				<a class="btn btn-ghost" href="https://github.com/Rabbit-Company/RabbitHop">GitHub</a>
+			</nav>
+		</header>
+
+		<main id="main">
+			<div class="wrap page-head">
+				<p class="eyebrow">Comparison</p>
+				<h1>RabbitHop and Komodo</h1>
+				<p class="lead">
+					Komodo is the closest relative RabbitHop has: one place for many Docker hosts, agents that connect out, alerts, image updates and single sign-on, all
+					of it open source. They differ in where they go from there. Komodo goes toward building and deploying from git. RabbitHop goes toward looking after
+					your data and the host itself.
+				</p>
+				<p class="hint">
+					This page compares RabbitHop 1.7.0 with Komodo 2.4.0. Everything said about Komodo was checked against its own documentation on 29 December 2026, and
+					the sources are at the end. There is also a <a href="compare.html">comparison with all the alternatives</a>.
+				</p>
+			</div>
+
+			<section id="short" class="band">
+				<div class="wrap">
+					<h2>The short answer</h2>
+					<p class="section-lead">Both are good tools. Which one fits depends on what you spend your time on.</p>
+					<div class="pairs">
+						<article class="card other">
+							<h3>Pick Komodo when</h3>
+							<ul>
+								<li>You build your own images, and want the tool to build them from git and deploy them</li>
+								<li>You want your whole setup written as files in a git repository and kept in sync</li>
+								<li>You want to script it: procedures, actions written in TypeScript, an API and a command line tool</li>
+								<li>You run Docker Swarm</li>
+								<li>You want a shell on the server itself from the browser</li>
+							</ul>
+						</article>
+						<article class="card">
+							<h3>Pick RabbitHop when</h3>
+							<ul>
+								<li>You want the data of every stack backed up, restored and moved between hosts by the same tool</li>
+								<li>You pin versions such as <code>4.5.1</code> and want newer ones offered, with a rollback when one fails</li>
+								<li>You want the firewall, system updates, drives, RAID, shares and UPS of each host looked after</li>
+								<li>You run Podman, rootful or rootless</li>
+								<li>You would like a controller that is one program with its database built in</li>
+							</ul>
+						</article>
+					</div>
+				</div>
+			</section>
+
+			<section id="alike">
+				<div class="wrap">
+					<h2>Where they are alike</h2>
+					<p class="section-lead">More than with any other tool on the comparison page.</p>
+					<ul class="how">
+						<li>
+							<h3>Agents that connect out</h3>
+							<p>
+								Komodo's agent, Periphery, can open the connection to its core, so hosts behind NAT work without an open port. It can also listen on port 8120
+								for the core. RabbitHop's agent only ever connects out.
+							</p>
+						</li>
+						<li>
+							<h3>Nothing behind a paywall</h3>
+							<p>
+								Komodo's release notes say "All features in both applications, including OIDC and RBAC, are free for all users." RabbitHop has one edition too.
+							</p>
+						</li>
+						<li>
+							<h3>Accounts done properly</h3>
+							<p>
+								Both have several users with different rights, passkeys, authenticator codes and single sign-on with OpenID Connect. In RabbitHop the
+								authenticator code is mandatory for every account.
+							</p>
+						</li>
+					</ul>
+				</div>
+			</section>
+
+			<section id="table" class="band">
+				<div class="wrap">
+					<h2>Side by side</h2>
+					<p class="section-lead">The rows are ordered from what both do, to what only one of them does.</p>
+					<div class="table-wrap" tabindex="0" role="region" aria-label="RabbitHop and Komodo">
+						<table class="compare two">
+							<thead>
+								<tr>
+									<td></td>
+									<th scope="col" class="us">RabbitHop</th>
+									<th scope="col">Komodo</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr>
+									<th scope="row">What it needs to run</th>
+									<td class="us">The controller is one executable with SQLite built in, or PostgreSQL if you prefer. It runs without Docker</td>
+									<td>Docker, and MongoDB or a compatible database on Postgres</td>
+								</tr>
+								<tr>
+									<th scope="row">Hosts behind NAT</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Yes. The agent connects out
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Yes. The agent connects out, or the core connects to it on port 8120
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Compose stacks</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>An editor with checks while you type. Projects that already run are adopted where they are
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Written in the interface, read from files already on the host, or from a git repository
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">New builds of a tag</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Found every few hours and offered as an update
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Found, with an optional automatic redeploy
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">History and alerts</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Charts up to a year for every host and container. Alerts to ntfy, Discord, email or a webhook, with silences and maintenance windows
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>History of the CPU, memory and disk of each server. Alerts to Slack, Discord, ntfy, Pushover or a webhook, with maintenance windows
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Podman</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Yes, rootful and rootless
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>Only through the podman to docker alias
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Versions of a compose file</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Every save is a version with a diff, and any old one can be restored
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>Not documented in Komodo itself. A stack read from git has its history there
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Newer version tags</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Offered for pinned tags, such as <code>4.5.1</code> to <code>4.5.2</code>, with a policy for each service
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>No. Automatic updates need a rolling tag such as <code>:latest</code>
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Rollback after a failed update</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Yes, when the new version does not become healthy in time
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>Not documented
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Backups of your apps</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Volumes, folders and database dumps, encrypted on the host, sent to S3, SMB, NFS or a folder, with verify and restore
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>Its own database only
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Moving a stack to another host</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>In one step, with its volumes, folders and backup plan
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>Not documented
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">The host itself</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Firewall, system updates, drive health, RAID, SMB and NFS shares, UPS
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>A shell on the server from the browser. Firewall, updates and drives are not in its documentation
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Stacks from git</th>
+									<td class="us">
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>Not read from a repository. A deploy token lets a pipeline redeploy its stack with one request
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Yes, with a redeploy when you push
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Automation</th>
+									<td class="us">
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>Deploy tokens, and services that run on a cron schedule
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Procedures, actions written in TypeScript, schedules, an API with keys and a command line tool
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Image builds from git</th>
+									<td class="us">
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>No
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Yes, on any connected server or on a builder started for the job
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Setup kept as files in git</th>
+									<td class="us">
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>No
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Yes, with Resource Sync
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Docker Swarm</th>
+									<td class="us">
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>No
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Yes
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">License</th>
+									<td class="us">EUPL-1.2</td>
+									<td>GPL-3.0</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+					<div class="notes">
+						<p class="legend">
+							<span><span class="mark yes"></span>Covered</span>
+							<span><span class="mark part"></span>Partly covered</span>
+							<span><span class="mark no"></span>Not covered, or not named in its documentation</span>
+						</p>
+					</div>
+				</div>
+			</section>
+
+			<section id="both">
+				<div class="wrap">
+					<h2>Trying one next to the other</h2>
+					<p class="section-lead">Both agents read the same Docker, so you can look at your own hosts in both before you decide.</p>
+					<ul class="how">
+						<li>
+							<h3>Install the agent</h3>
+							<p>RabbitHop shows every container of the host with history and alerts from the first minute. Komodo keeps working as before.</p>
+						</li>
+						<li>
+							<h3>Adopt a stack</h3>
+							<p>
+								Komodo writes its compose files to the host. RabbitHop adopts a running project where it is when it uses a single compose file that sits in the
+								project's folder.
+							</p>
+						</li>
+						<li>
+							<h3>Let one deploy</h3>
+							<p>Two tools that both deploy the same stack will undo each other's work. Let only one of them do it for each stack.</p>
+						</li>
+					</ul>
+					<div class="hero-actions after">
+						<a class="btn btn-primary" href="./#install">Install guide</a>
+						<a class="btn btn-ghost" href="compare.html">All comparisons</a>
+					</div>
+				</div>
+			</section>
+
+			<section id="sources" class="band">
+				<div class="wrap">
+					<h2>Sources</h2>
+					<p class="section-lead">Read on 29 December 2026.</p>
+					<ul class="sources">
+						<li>
+							<strong>Setup:</strong>
+							<a href="https://komo.do/docs/intro">introduction</a>, <a href="https://komo.do/docs/setup">setup</a>,
+							<a href="https://komo.do/docs/setup/connect-servers">connecting servers</a>, <a href="https://komo.do/docs/setup/backup">backup</a>,
+							<a href="https://komo.do/docs/setup/authentication">authentication</a>,
+							<a href="https://komo.do/docs/configuration/permissioning">permissions</a>
+						</li>
+						<li>
+							<strong>Stacks and updates:</strong>
+							<a href="https://komo.do/docs/deploy/compose">compose</a>, <a href="https://komo.do/docs/deploy/auto-update">automatic updates</a>,
+							<a href="https://komo.do/docs/configuration/alerting">alerting</a>, <a href="https://komo.do/docs/terminals">terminals</a>,
+							<a href="https://komo.do/docs/resources">resources</a>
+						</li>
+						<li>
+							<strong>Automation:</strong>
+							<a href="https://komo.do/docs/automate/procedures">procedures</a>, <a href="https://komo.do/docs/automate/schedules">schedules</a>,
+							<a href="https://komo.do/docs/ecosystem/api">API</a>
+						</li>
+						<li>
+							<strong>Other:</strong>
+							<a href="https://github.com/moghtech/komodo">README and license</a>,
+							<a href="https://github.com/moghtech/komodo/releases">releases</a>
+						</li>
+					</ul>
+					<p class="fineprint">Komodo is the work of its own authors. RabbitHop is not affiliated with Komodo.</p>
+				</div>
+			</section>
+		</main>
+
+		<footer class="site-footer">
+			<div class="wrap">
+				<p>RabbitHop is open source under the EUPL-1.2 license. Made by Rabbit Company.</p>
+				<nav aria-label="Footer">
+					<a href="https://github.com/Rabbit-Company/RabbitHop">GitHub</a>
+					<a href="https://github.com/Rabbit-Company/RabbitHop/releases">Releases</a>
+					<a href="https://github.com/Rabbit-Company/RabbitHop#readme">Documentation</a>
+					<a href="compare.html">Compare</a>
+					<a href="https://rabbit-company.com/product?id=7&color=Black%20Heather&size=M">T-Shirt</a>
+					<a href="https://rabbit-company.com/donation">Donate</a>
+				</nav>
+			</div>
+		</footer>
+	</body>
+</html>

@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>RabbitHop vs Portainer, Dockge, Komodo, Coolify and Proxmox</title>
+		<meta
+			name="description"
+			content="How RabbitHop compares with Portainer, Dockge, Komodo and Coolify, and where Proxmox VE, TrueNAS, Unraid and openmediavault fit. Checked against their docs."
+		/>
+		<meta property="og:type" content="website" />
+		<meta property="og:title" content="RabbitHop compared with the alternatives" />
+		<meta
+			property="og:description"
+			content="How RabbitHop compares with Portainer, Dockge, Komodo and Coolify, and where Proxmox VE, TrueNAS, Unraid and openmediavault fit. Checked against their docs."
+		/>
+		<meta property="og:url" content="https://rabbithop.org/compare" />
+		<meta property="og:site_name" content="RabbitHop" />
+		<meta property="og:image" content="https://rabbithop.org/og.png" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<link rel="canonical" href="https://rabbithop.org/compare" />
+		<meta name="theme-color" content="#2563eb" />
+		<link rel="icon" href="logo.svg" type="image/svg+xml" />
+		<link rel="stylesheet" href="style.css" />
+		<script type="application/ld+json">
+			{
+				"@context": "https://schema.org",
+				"@type": "BreadcrumbList",
+				"itemListElement": [
+					{
+						"@type": "ListItem",
+						"position": 1,
+						"name": "RabbitHop",
+						"item": "https://rabbithop.org/"
+					},
+					{
+						"@type": "ListItem",
+						"position": 2,
+						"name": "Compare",
+						"item": "https://rabbithop.org/compare"
+					}
+				]
+			}
+		</script>
+	</head>
+	<body>
+		<a class="skip" href="#main">Skip to content</a>
+
+		<header class="wrap site-header">
+			<a class="brand" href="./"><img src="logo.svg" alt="" width="32" height="32" />RabbitHop</a>
+			<nav class="site-nav" aria-label="Main">
+				<a class="link" href="./#how">How it works</a>
+				<a class="link" href="./#features">Features</a>
+				<a class="link" href="compare.html" aria-current="page">Compare</a>
+				<a class="link" href="./#install">Install</a>
+				<a class="btn btn-ghost" href="https://github.com/Rabbit-Company/RabbitHop">GitHub</a>
+			</nav>
+		</header>
+
+		<main id="main">
+			<div class="wrap page-head">
+				<p class="eyebrow">Comparison</p>
+				<h1>How RabbitHop compares</h1>
+				<p class="lead">
+					RabbitHop manages containers on Linux servers you already run, and looks after those servers too. It is not an operating system, it does not run
+					virtual machines and it is not a platform that builds your code. Here is where it stands next to the tools people weigh it against.
+				</p>
+				<p class="hint">
+					Every statement about another project was checked against its own documentation on 29 December 2026, and the sources are listed at the end. These
+					projects move fast. If something here is out of date, <a href="https://github.com/Rabbit-Company/RabbitHop/issues">open an issue</a> and it gets
+					fixed.
+				</p>
+			</div>
+
+			<section id="managers" class="band">
+				<div class="wrap">
+					<h2>Next to other container managers</h2>
+					<p class="section-lead">
+						These are the closest relatives: a web interface in front of Docker on one or more hosts. The free, self-hosted edition of each is compared.
+					</p>
+
+					<div class="table-wrap" tabindex="0" role="region" aria-label="Comparison of container managers">
+						<table class="compare">
+							<thead>
+								<tr>
+									<td></td>
+									<th scope="col" class="us">RabbitHop</th>
+									<th scope="col">Portainer CE</th>
+									<th scope="col">Dockge</th>
+									<th scope="col">Komodo</th>
+									<th scope="col">Coolify</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr>
+									<th scope="row">Made for</th>
+									<td class="us">Compose stacks on many hosts, and the hosts themselves</td>
+									<td>Docker, Swarm, Podman and Kubernetes environments</td>
+									<td>Compose stacks, kept simple</td>
+									<td>Compose stacks, with builds and deploys from git</td>
+									<td>Deploying apps, databases and services as your own platform</td>
+								</tr>
+								<tr>
+									<th scope="row">License</th>
+									<td class="us">EUPL-1.2</td>
+									<td>zlib</td>
+									<td>MIT</td>
+									<td>GPL-3.0</td>
+									<td>Apache-2.0</td>
+								</tr>
+								<tr>
+									<th scope="row">How a host connects</th>
+									<td class="us">The agent connects out to the controller. No port is opened on the host</td>
+									<td>The server connects to an agent on port 9001, or an Edge agent polls the server</td>
+									<td>The main Dockge connects to a Dockge running on each host</td>
+									<td>The agent connects out, or the core connects to it on port 8120</td>
+									<td>Coolify logs in to the server over SSH, as root or a user with sudo</td>
+								</tr>
+								<tr>
+									<th scope="row">Podman</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Yes, rootful and rootless
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Yes
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Yes, with podman-docker
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>Only through the podman to docker alias
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>Its documentation covers Docker only
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">History and alerts</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Charts up to a year for every host and container. Alerts to ntfy, Discord, email or a webhook
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>Live stats of a container. Alerting arrived with version 2.45
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>Not in its feature list
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>CPU, memory and disk of each server with history. Alerts to Slack, Discord, ntfy, Pushover or a webhook
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>History charts for servers. Notifications about events, but no alerts on CPU or memory limits
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Image updates</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Finds new builds and newer version tags. Rolls back on its own when the new version is not healthy
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>The update indicator is part of the Business Edition
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>A button that updates the images of a stack
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Finds new builds of the same tag and can redeploy on its own. No automatic rollback is documented
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>Redeploys on a git push or a call from CI. Rolling back is done by hand
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Backups of your apps</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Volumes, folders and database dumps, encrypted on the host, sent to S3, SMB, NFS or a folder, with verify and restore
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>Its own configuration only
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>Not in its feature list
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>Its own database only
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>Scheduled database dumps to the server, S3, SFTP, FTPS or WebDAV
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">The host itself</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Firewall, system updates, drive health, RAID, SMB and NFS shares, UPS
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>Shows the devices and files of a host
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>Not in its feature list
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>Runs scripts from a git repository on a server
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>System updates, in beta. The firewall stays with you
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Accounts</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Admin, operator and viewer, on all hosts or only some. Authenticator codes are mandatory. Passkeys, single sign-on and an audit log
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>Role based access and activity logs are part of the Business Edition
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>Not in its feature list
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Users and groups with permissions per resource. Passkeys, authenticator codes and single sign-on
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Teams with owner, admin and member. Authenticator codes, passkeys and single sign-on
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">What it has and RabbitHop does not</th>
+									<td class="us">No Kubernetes, no Swarm, no image builds from git and no built in reverse proxy</td>
+									<td>Kubernetes and Swarm</td>
+									<td>Turns <code>docker run</code> commands into compose files</td>
+									<td>Image builds from git, procedures, and its whole setup kept in git</td>
+									<td>Deploys from a git push, a reverse proxy with automatic HTTPS and one click services</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+
+					<div class="notes">
+						<p class="legend">
+							<span><span class="mark yes"></span>Covered</span>
+							<span><span class="mark part"></span>Partly covered</span>
+							<span><span class="mark no"></span>Not covered, or not named in its documentation</span>
+						</p>
+						<p>
+							<strong>In detail:</strong> <a href="vs-portainer.html">RabbitHop and Portainer</a> | <a href="vs-komodo.html">RabbitHop and Komodo</a> |
+							<a href="vs-proxmox.html">RabbitHop and Proxmox VE</a>
+						</p>
+						<p>
+							<strong>About Portainer.</strong> The Community Edition is the free one. Portainer wrote in November 2026 that version 2.45 is the last Community
+							Edition it will release, supported until August 2027, and that version 3 is free for three nodes or fewer under a Business license.
+							<a href="vs-portainer.html">RabbitHop and Portainer in detail</a>.
+						</p>
+						<p>
+							<strong>About "not in its feature list".</strong> It means the project's own description does not name it. It is not a claim that it can never be
+							done with it.
+						</p>
+					</div>
+				</div>
+			</section>
+
+			<section id="systems">
+				<div class="wrap">
+					<h2>A different kind of tool</h2>
+					<p class="section-lead">
+						Most of these take over the whole machine as its operating system. RabbitHop is installed on the Linux you already run, so the question is less
+						which one is better and more which job you have.
+					</p>
+
+					<div class="pairs">
+						<article class="card">
+							<h3>Proxmox VE</h3>
+							<p class="what">A hypervisor for virtual machines and LXC containers, under the AGPL-3.0.</p>
+							<p>
+								Running Docker on Proxmox usually means a virtual machine with Docker inside it. Its documentation calls containers nested in a VM the
+								recommended practice, and marks running application containers directly as a technology preview. Each VM brings its own kernel, memory set aside
+								for it and a virtual disk between your containers and the hardware.
+							</p>
+							<p>RabbitHop runs containers directly on the host's own Linux. That layer is gone, and the memory and processor time it took go to your apps.</p>
+							<p class="pick">
+								<strong>Pick Proxmox</strong> when you need virtual machines: Windows, another kernel, or hard separation between tenants. The two also work
+								together, with a RabbitHop agent in every VM that runs Docker.
+							</p>
+							<p><a href="vs-proxmox.html">RabbitHop and Proxmox VE in detail</a></p>
+						</article>
+
+						<article class="card">
+							<h3>TrueNAS</h3>
+							<p class="what">A storage appliance built on OpenZFS. Its Community Edition used to be called TrueNAS SCALE.</p>
+							<p>
+								Apps run on Docker and can be installed from a compose file. TrueNAS describes itself as an appliance, "not a standard Linux operating system",
+								and tools such as <code>apt</code> are switched off by default.
+							</p>
+							<p>
+								RabbitHop is the other way round: any Linux with systemd, where it adds drive health, Linux software RAID and SMB and NFS shares next to the
+								containers. It does not create ZFS pools.
+							</p>
+							<p class="pick"><strong>Pick TrueNAS</strong> when the machine is a NAS first and you want ZFS pools, snapshots and replication.</p>
+						</article>
+
+						<article class="card">
+							<h3>Unraid</h3>
+							<p class="what">A paid operating system for home servers and network storage, with a one time license.</p>
+							<p>
+								Its array takes drives of different sizes under parity. Docker is built in, with apps installed from templates in Community Apps, and so are
+								virtual machines on KVM.
+							</p>
+							<p>
+								RabbitHop is free, open source and runs on the Linux you choose. Its arrays are Linux software RAID, where every disk counts as the smallest
+								one, and apps are compose files in place of templates.
+							</p>
+							<p class="pick"><strong>Pick Unraid</strong> for one box at home that mixes drives of any size and installs apps from a catalog.</p>
+						</article>
+
+						<article class="card">
+							<h3>openmediavault</h3>
+							<p class="what">A complete NAS solution based on Debian, under the GPL-3.0.</p>
+							<p>
+								Docker is not part of its core. It is added with the compose plugin from omv-extras. openmediavault expects full control over the configuration
+								of the operating system it runs on.
+							</p>
+							<p>
+								RabbitHop covers the usual NAS jobs too: RAID, drive health, SMB and NFS shares and Time Machine. It then goes on to many hosts in one place,
+								history charts, alerts, encrypted backups and image updates.
+							</p>
+							<p class="pick"><strong>Pick openmediavault</strong> for a single NAS that you want to extend with its plugins.</p>
+						</article>
+
+						<article class="card">
+							<h3>CasaOS</h3>
+							<p class="what">A personal cloud for a home server with an app store, under the Apache-2.0 license.</p>
+							<p>
+								It is built around installing apps with one click on the machine it runs on. Its makers now write that CasaOS was upgraded to ZimaOS, their own
+								operating system.
+							</p>
+							<p>RabbitHop has no app store. You write or paste a compose file, and every save is a version you can go back to.</p>
+							<p class="pick"><strong>Pick CasaOS</strong> when one click apps on one home server matter more than several hosts, backups and alerts.</p>
+						</article>
+					</div>
+				</div>
+			</section>
+
+			<section id="tools" class="band">
+				<div class="wrap">
+					<h2>Next to a set of small tools</h2>
+					<p class="section-lead">
+						For many people the real alternative is not one product but a handful, each good at one job. Every one of them has to be installed on every host,
+						kept updated and given its own alerts.
+					</p>
+					<div class="table-wrap" tabindex="0" role="region" aria-label="Small tools and what RabbitHop does in their place">
+						<table class="compare two tools">
+							<thead>
+								<tr>
+									<th scope="col">The job</th>
+									<th scope="col">Tools people use</th>
+									<th scope="col" class="us">In RabbitHop</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr>
+									<th scope="row">Compose stacks in the browser</th>
+									<td>Dockge</td>
+									<td class="us">An editor with checks while you type, a version for every save, and deploys that wait for healthchecks</td>
+								</tr>
+								<tr>
+									<th scope="row">Image updates</th>
+									<td>
+										Watchtower, which was archived in December 2025 and is no longer maintained. Diun tells you about new images. What's Up Docker can also
+										apply them
+									</td>
+									<td class="us">
+										Finds new builds and newer versions, updates by the policy of each service, and rolls back when the new version is not healthy
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Charts and alerts</th>
+									<td>Beszel or Netdata</td>
+									<td class="us">History up to a year for every host and container, with alerts to ntfy, Discord, email or a webhook</td>
+								</tr>
+								<tr>
+									<th scope="row">Container logs</th>
+									<td>Dozzle, which shows logs live and does not store them</td>
+									<td class="us">Live logs, and the logs of the moment you zoom into on a chart</td>
+								</tr>
+								<tr>
+									<th scope="row">Backups of volumes</th>
+									<td>docker-volume-backup, or restic with Backrest</td>
+									<td class="us">Volumes, folders and database dumps, encrypted, with a schedule, retention, verify and restore</td>
+								</tr>
+								<tr>
+									<th scope="row">Firewall</th>
+									<td>ufw. Docker's documentation says the two work "in ways that make them incompatible with each other"</td>
+									<td class="us">Rules that also cover published container ports, and changes that undo themselves unless you keep them</td>
+								</tr>
+								<tr>
+									<th scope="row">Drive health</th>
+									<td>Scrutiny</td>
+									<td class="us">SMART health and self-tests of every drive, and the state of RAID arrays, with alerts</td>
+								</tr>
+								<tr>
+									<th scope="row">System updates</th>
+									<td>Cockpit, or SSH</td>
+									<td class="us">Listed and installed from the page of the host, with a reboot when one is needed</td>
+								</tr>
+								<tr>
+									<th scope="row">Checks from the outside</th>
+									<td>Uptime Kuma</td>
+									<td>Not in RabbitHop. It watches hosts and containers from the inside, so keep Uptime Kuma for checks of your sites and for status pages</td>
+								</tr>
+								<tr>
+									<th scope="row">Reverse proxy and certificates</th>
+									<td>Traefik, Caddy or Nginx Proxy Manager</td>
+									<td>Not in RabbitHop. Run the one you like as a stack</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+					<div class="notes">
+						<p>
+							With RabbitHop the first eight are one agent on each host, one sign-in and one place where alerts arrive. The last two stay separate tools, and
+							they run well next to it.
+						</p>
+					</div>
+				</div>
+			</section>
+
+			<section id="by-hand">
+				<div class="wrap">
+					<h2>Next to managing by hand</h2>
+					<p class="section-lead">
+						SSH and <code>docker compose</code> is where most people start, and for one server it works well. It gets harder with every host you add.
+					</p>
+					<ul class="how">
+						<li>
+							<h3>What you gain</h3>
+							<p>
+								Every host on one page, history for every container, an alert when something crashes at night, backups that are verified, and image updates you
+								are told about instead of finding out.
+							</p>
+						</li>
+						<li>
+							<h3>What stays the same</h3>
+							<p>
+								Your stacks stay plain compose files in a folder on the host. Projects that already run are adopted where they are, in the folder they came
+								from.
+							</p>
+						</li>
+						<li>
+							<h3>The way back</h3>
+							<p>
+								Nothing is locked in. Stop the agent and the containers keep running. Their compose files are still on the host, ready for
+								<code>docker compose</code>.
+							</p>
+						</li>
+					</ul>
+					<div class="hero-actions after">
+						<a class="btn btn-primary" href="./#install">Install guide</a>
+						<a class="btn btn-ghost" href="./#features">All features</a>
+					</div>
+				</div>
+			</section>
+
+			<section id="sources" class="band">
+				<div class="wrap">
+					<h2>Sources</h2>
+					<p class="section-lead">Read on 29 December 2026. RabbitHop is described as of version 1.7.0.</p>
+					<ul class="sources">
+						<li>
+							<strong>Portainer:</strong>
+							<a href="https://github.com/portainer/portainer">README and license</a>,
+							<a href="https://docs.portainer.io/admin/environments/add/docker/agent">agent</a>,
+							<a href="https://docs.portainer.io/admin/environments/add/docker/edge">Edge agent</a>,
+							<a href="https://docs.portainer.io/start/requirements-and-prerequisites">requirements</a>,
+							<a href="https://docs.portainer.io/user/docker/containers/stats">container stats</a>,
+							<a href="https://docs.portainer.io/user/docker/host/setup">host setup</a>, <a href="https://docs.portainer.io/admin/settings/general">backup</a>,
+							<a href="https://docs.portainer.io/admin/user/roles">roles</a>,
+							<a href="https://www.portainer.io/blog/portainer-2-45-lts-release">release 2.45</a>,
+							<a href="https://www.portainer.io/blog/portainer-3-0-is-coming">Portainer 3.0 is coming</a>,
+							<a href="https://www.portainer.io/blog/portainer-3-is-kubernetes-first-not-kubernetes-only"
+								>Portainer 3 is Kubernetes-first, not Kubernetes-only</a
+							>
+						</li>
+						<li>
+							<strong>Dockge:</strong>
+							<a href="https://github.com/louislam/dockge">README and license</a>,
+							<a href="https://github.com/louislam/dockge/releases/tag/1.4.0">release 1.4.0</a>
+						</li>
+						<li>
+							<strong>Komodo:</strong>
+							<a href="https://github.com/moghtech/komodo">README</a>, <a href="https://komo.do/docs/setup/connect-servers">connecting servers</a>,
+							<a href="https://komo.do/docs/configuration/alerting">alerting</a>, <a href="https://komo.do/docs/deploy/auto-update">automatic updates</a>,
+							<a href="https://komo.do/docs/setup/backup">backup</a>, <a href="https://komo.do/docs/setup/authentication">authentication</a>,
+							<a href="https://komo.do/docs/configuration/permissioning">permissions</a>,
+							<a href="https://github.com/moghtech/komodo/releases">releases</a>
+						</li>
+						<li>
+							<strong>Coolify:</strong>
+							<a href="https://github.com/coollabsio/coolify">README and license</a>,
+							<a href="https://coolify.io/docs/core/infrastructure/servers/overview">servers</a>,
+							<a href="https://coolify.io/docs/core/observability/monitoring/overview">monitoring</a>,
+							<a href="https://coolify.io/docs/core/notifications/overview">notifications</a>,
+							<a href="https://coolify.io/docs/applications/deployments/rollbacks">rollbacks</a>,
+							<a href="https://coolify.io/docs/databases/backups">backups</a>,
+							<a href="https://coolify.io/docs/core/infrastructure/servers/server-patching">server patching</a>,
+							<a href="https://coolify.io/docs/core/team/roles-and-permissions">roles</a>
+						</li>
+						<li>
+							<strong>Proxmox VE:</strong>
+							<a href="https://www.proxmox.com/en/products/proxmox-virtual-environment/overview">overview</a>,
+							<a href="https://pve.proxmox.com/wiki/Linux_Container">Linux Container</a>,
+							<a href="https://www.proxmox.com/en/about/company-details/press-releases/proxmox-virtual-environment-9-1">release 9.1</a>
+						</li>
+						<li>
+							<strong>TrueNAS:</strong>
+							<a href="https://www.truenas.com/truenas-community-edition/">Community Edition</a>,
+							<a href="https://www.truenas.com/docs/scale/25.10/scaletutorials/systemsettings/advanced/developermode/">developer mode</a>,
+							<a href="https://apps.truenas.com/managing-apps/installing-custom-apps">custom apps</a>
+						</li>
+						<li>
+							<strong>openmediavault:</strong>
+							<a href="https://docs.openmediavault.org/en/stable/">documentation</a>,
+							<a href="https://github.com/openmediavault/openmediavault">README and license</a>,
+							<a href="https://wiki.omv-extras.org/doku.php?id=omv7:docker_in_omv">Docker in OMV</a>
+						</li>
+						<li>
+							<strong>CasaOS:</strong>
+							<a href="https://github.com/IceWhaleTech/CasaOS">README and license</a>,
+							<a href="https://casaos.zimaspace.com/">website</a>
+						</li>
+						<li>
+							<strong>Unraid:</strong>
+							<a href="https://docs.unraid.net/unraid-os/getting-started/what-is-unraid/">what is Unraid</a>,
+							<a href="https://unraid.net/pricing">pricing</a>
+						</li>
+						<li>
+							<strong>Small tools:</strong>
+							<a href="https://github.com/containrrr/watchtower">Watchtower</a>, <a href="https://github.com/crazy-max/diun">Diun</a>,
+							<a href="https://github.com/getwud/wud">What's Up Docker</a>, <a href="https://github.com/henrygd/beszel">Beszel</a>,
+							<a href="https://github.com/netdata/netdata">Netdata</a>, <a href="https://github.com/amir20/dozzle">Dozzle</a>,
+							<a href="https://github.com/offen/docker-volume-backup">docker-volume-backup</a>, <a href="https://github.com/garethgeorge/backrest">Backrest</a>,
+							<a href="https://github.com/AnalogJ/scrutiny">Scrutiny</a>, <a href="https://cockpit-project.org/">Cockpit</a>,
+							<a href="https://github.com/louislam/uptime-kuma">Uptime Kuma</a>,
+							<a href="https://docs.docker.com/engine/network/packet-filtering-firewalls/">Docker and ufw</a>
+						</li>
+					</ul>
+					<p class="fineprint">
+						All product names belong to their owners. RabbitHop is not affiliated with any of these projects, and thinks well of every one of them.
+					</p>
+				</div>
+			</section>
+		</main>
+
+		<footer class="site-footer">
+			<div class="wrap">
+				<p>RabbitHop is open source under the EUPL-1.2 license. Made by Rabbit Company.</p>
+				<nav aria-label="Footer">
+					<a href="https://github.com/Rabbit-Company/RabbitHop">GitHub</a>
+					<a href="https://github.com/Rabbit-Company/RabbitHop/releases">Releases</a>
+					<a href="https://github.com/Rabbit-Company/RabbitHop#readme">Documentation</a>
+					<a href="compare.html">Compare</a>
+					<a href="https://rabbit-company.com/product?id=7&color=Black%20Heather&size=M">T-Shirt</a>
+					<a href="https://rabbit-company.com/donation">Donate</a>
+				</nav>
+			</div>
+		</footer>
+	</body>
+</html>

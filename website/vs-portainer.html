@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>RabbitHop vs Portainer: an open source alternative</title>
+		<meta
+			name="description"
+			content="RabbitHop and Portainer Community Edition side by side: image updates, backups, roles, what Portainer 3 changes for the free edition, and how to move a stack."
+		/>
+		<meta property="og:type" content="website" />
+		<meta property="og:title" content="RabbitHop vs Portainer" />
+		<meta
+			property="og:description"
+			content="RabbitHop and Portainer Community Edition side by side: image updates, backups, roles, what Portainer 3 changes for the free edition, and how to move a stack."
+		/>
+		<meta property="og:url" content="https://rabbithop.org/vs-portainer" />
+		<meta property="og:site_name" content="RabbitHop" />
+		<meta property="og:image" content="https://rabbithop.org/og.png" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<link rel="canonical" href="https://rabbithop.org/vs-portainer" />
+		<meta name="theme-color" content="#2563eb" />
+		<link rel="icon" href="logo.svg" type="image/svg+xml" />
+		<link rel="stylesheet" href="style.css" />
+		<script type="application/ld+json">
+			{
+				"@context": "https://schema.org",
+				"@type": "BreadcrumbList",
+				"itemListElement": [
+					{
+						"@type": "ListItem",
+						"position": 1,
+						"name": "RabbitHop",
+						"item": "https://rabbithop.org/"
+					},
+					{
+						"@type": "ListItem",
+						"position": 2,
+						"name": "Compare",
+						"item": "https://rabbithop.org/compare"
+					},
+					{
+						"@type": "ListItem",
+						"position": 3,
+						"name": "Portainer",
+						"item": "https://rabbithop.org/vs-portainer"
+					}
+				]
+			}
+		</script>
+	</head>
+	<body>
+		<a class="skip" href="#main">Skip to content</a>
+
+		<header class="wrap site-header">
+			<a class="brand" href="./"><img src="logo.svg" alt="" width="32" height="32" />RabbitHop</a>
+			<nav class="site-nav" aria-label="Main">
+				<a class="link" href="./#how">How it works</a>
+				<a class="link" href="./#features">Features</a>
+				<a class="link" href="compare.html" aria-current="page">Compare</a>
+				<a class="link" href="./#install">Install</a>
+				<a class="btn btn-ghost" href="https://github.com/Rabbit-Company/RabbitHop">GitHub</a>
+			</nav>
+		</header>
+
+		<main id="main">
+			<div class="wrap page-head">
+				<p class="eyebrow">Comparison</p>
+				<h1>RabbitHop and Portainer</h1>
+				<p class="lead">
+					Portainer is the best known web interface for containers, and for Kubernetes and Swarm it is the one to pick. For compose stacks on your own Linux
+					servers the two differ in what they look after, and in what the free edition includes.
+				</p>
+				<p class="hint">
+					This page compares RabbitHop 1.7.0 with Portainer Community Edition 2.45. Everything said about Portainer was checked against its own pages on 29
+					December 2026, and the sources are at the end. There is also a <a href="compare.html">comparison with all the alternatives</a>.
+				</p>
+			</div>
+
+			<section id="short" class="band">
+				<div class="wrap">
+					<h2>The short answer</h2>
+					<p class="section-lead">Both show your containers in a browser. They part ways after that.</p>
+					<div class="pairs">
+						<article class="card other">
+							<h3>Stay with Portainer when</h3>
+							<ul>
+								<li>You run Kubernetes or Swarm</li>
+								<li>You like making single containers, networks and volumes from menus and forms, without a compose file</li>
+								<li>Your accounts live in LDAP or Active Directory</li>
+								<li>You manage three machines or fewer and the free Business license suits you</li>
+								<li>It does everything you need today</li>
+							</ul>
+						</article>
+						<article class="card">
+							<h3>Look at RabbitHop when</h3>
+							<ul>
+								<li>You run compose stacks on Docker or Podman, on more than a few machines</li>
+								<li>You want the data of your apps backed up, encrypted, with a restore that is tested</li>
+								<li>You want to be told about new image versions, and a rollback when an update goes wrong</li>
+								<li>You want roles, an audit log and two step sign-in without a paid license</li>
+								<li>You want the firewall, system updates, drives and shares of each host in the same place</li>
+							</ul>
+						</article>
+					</div>
+				</div>
+			</section>
+
+			<section id="changes">
+				<div class="wrap">
+					<h2>What is changing in Portainer</h2>
+					<p class="section-lead">
+						Portainer announced version 3 in September 2026 and explained it further in November. These are its own words, with what they mean for the free
+						edition.
+					</p>
+					<ul class="facts">
+						<li>
+							<blockquote>"Portainer 3 has no Community Edition. CE 2.45 is the last version of CE we will release."</blockquote>
+							<p>The Community Edition stays on version 2.45, which Portainer supports until August 2027.</p>
+						</li>
+						<li>
+							<blockquote>"Portainer 3.x is a Kubernetes-first codebase."</blockquote>
+							<p>
+								Docker, Swarm and Podman stay in the product. Portainer writes that these environments keep receiving bug fixes and security fixes, and that
+								they "won't receive new features".
+							</p>
+						</li>
+						<li>
+							<blockquote>"If you manage three nodes or fewer, you can request a free 3 Nodes Free license and upgrade your existing installation."</blockquote>
+							<p>A node is any machine that runs the Portainer server or is managed by one. The offer is limited to one license for each organization.</p>
+						</li>
+					</ul>
+					<p class="after-link">
+						Nothing stops working because of this. If you have up to three machines, the free Business license is a real option. If you have more, or want new
+						features for plain Docker hosts in an open source tool, that is the gap RabbitHop is built for.
+					</p>
+				</div>
+			</section>
+
+			<section id="table" class="band">
+				<div class="wrap">
+					<h2>Side by side</h2>
+					<p class="section-lead">RabbitHop next to the free Community Edition. Where a feature is part of the paid Business Edition, the table says so.</p>
+					<div class="table-wrap" tabindex="0" role="region" aria-label="RabbitHop and Portainer Community Edition">
+						<table class="compare two">
+							<thead>
+								<tr>
+									<td></td>
+									<th scope="col" class="us">RabbitHop</th>
+									<th scope="col">Portainer CE</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr>
+									<th scope="row">Kubernetes and Swarm</th>
+									<td class="us">
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>No. Docker and Podman with compose
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Yes, next to Docker and Podman
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Hosts behind NAT</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Yes. The agent connects out to the controller and no port is opened on the host
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>The server connects to an agent on port 9001. The Edge agent polls the server instead, which then needs its ports 9443 and 8000 reachable
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Compose stacks</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>An editor with checks while you type. Every save is a version with a diff, and old versions can be restored
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>From the web editor, an upload, a git repository or a template
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Containers, images, networks and volumes one by one</th>
+									<td class="us">
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>Containers can be started, stopped, restarted and removed, with logs and a shell. Everything else is made through compose files
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Menus for containers, images, networks, volumes, configs, secrets and templates
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Image updates</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Finds new builds and newer version tags, with a policy for each service. Rolls back on its own when the new version is not healthy
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>The indicator for outdated images is part of the Business Edition
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Deploying from git and CI</th>
+									<td class="us">
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>A deploy token lets a pipeline redeploy its stack with one request. Stacks are not read from a git repository
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Stacks can be read from a git repository. Stack webhooks are part of the Business Edition
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Backups of your apps</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Volumes, folders and database dumps, encrypted on the host, sent to S3, SMB, NFS or a folder, on a schedule, with verify and restore
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>The backup covers Portainer's own configuration. Scheduled backups and S3 are part of the Business Edition
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">History and alerts</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Charts from one hour to one year for every host and container. Alerts to ntfy, Discord, email or a webhook
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>Live stats of a container. Alerting arrived with version 2.45
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Roles and audit log</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Admin, operator and viewer, on all hosts or only some, and a log of every action
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>Role based access and activity logs are part of the Business Edition
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Two step sign-in</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Authenticator codes are mandatory, and passkeys work on their own or as the second step
+									</td>
+									<td>
+										<span class="mark no"><span class="sr-only">Not covered or not listed.</span></span
+										>Not named in its documentation
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">Single sign-on</th>
+									<td class="us">
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>One OpenID Connect provider, for accounts that were linked to it
+									</td>
+									<td>
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>OAuth, LDAP and Active Directory
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">The host itself</th>
+									<td class="us">
+										<span class="mark yes"><span class="sr-only">Covered.</span></span
+										>Firewall, system updates, drive health, RAID, SMB and NFS shares, UPS
+									</td>
+									<td>
+										<span class="mark part"><span class="sr-only">Partly.</span></span
+										>Shows the devices and files of a host
+									</td>
+								</tr>
+								<tr>
+									<th scope="row">License</th>
+									<td class="us">EUPL-1.2. There is one edition</td>
+									<td>zlib for the Community Edition. The Business Edition is paid above three nodes</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+					<div class="notes">
+						<p class="legend">
+							<span><span class="mark yes"></span>Covered</span>
+							<span><span class="mark part"></span>Partly covered</span>
+							<span><span class="mark no"></span>Not covered, or not named in its documentation</span>
+						</p>
+					</div>
+				</div>
+			</section>
+
+			<section id="moving">
+				<div class="wrap">
+					<h2>Moving over from Portainer</h2>
+					<p class="section-lead">The two can run next to each other on the same host, so there is no day on which everything has to switch.</p>
+					<ol class="steps on-plain">
+						<li class="step">
+							<h3>Install the agent next to it</h3>
+							<p>
+								Both talk to the same Docker. RabbitHop shows every container with history and alerts from the first minute, and Portainer keeps working as
+								before. Nothing changes yet.
+							</p>
+						</li>
+						<li class="step">
+							<h3>Copy one stack out</h3>
+							<p>Open the stack in Portainer and copy its compose file and its environment variables. Start with a stack you could afford to set up again.</p>
+						</li>
+						<li class="step">
+							<h3>Switch it over</h3>
+							<p>
+								Remove the stack in Portainer. In RabbitHop create a stack with the same name, paste both and deploy. Compose names volumes after the project,
+								so the same name finds the same named volumes.
+							</p>
+						</li>
+					</ol>
+					<div class="notes">
+						<p>
+							<strong>Keep a copy first.</strong> Named volumes stay on the host when compose takes a project down, but copy anything you cannot lose before you
+							remove a stack, and check the data of the first stack before you move the rest.
+						</p>
+						<p>
+							<strong>Why not adopt it in place?</strong> RabbitHop adopts running projects whose compose file sits in a folder on the host, such as ones you
+							started with <code>docker compose</code> yourself. A stack made in Portainer's editor keeps that file in Portainer's own data, so it is moved as
+							above.
+						</p>
+					</div>
+					<div class="hero-actions after">
+						<a class="btn btn-primary" href="./#install">Install guide</a>
+						<a class="btn btn-ghost" href="compare.html">All comparisons</a>
+					</div>
+				</div>
+			</section>
+
+			<section id="sources" class="band">
+				<div class="wrap">
+					<h2>Sources</h2>
+					<p class="section-lead">Read on 29 December 2026.</p>
+					<ul class="sources">
+						<li>
+							<strong>Portainer 3:</strong>
+							<a href="https://www.portainer.io/blog/portainer-3-0-is-coming">Portainer 3.0 is coming</a>,
+							<a href="https://www.portainer.io/blog/portainer-3-is-kubernetes-first-not-kubernetes-only"
+								>Portainer 3 is Kubernetes-first, not Kubernetes-only</a
+							>, <a href="https://www.portainer.io/take-3">3 nodes free</a>,
+							<a href="https://www.portainer.io/pricing">pricing</a>
+						</li>
+						<li>
+							<strong>Documentation:</strong>
+							<a href="https://docs.portainer.io/user/docker">Docker menus</a>, <a href="https://docs.portainer.io/user/docker/stacks/add">adding a stack</a>,
+							<a href="https://docs.portainer.io/user/docker/stacks/webhooks">stack webhooks</a>,
+							<a href="https://docs.portainer.io/admin/environments/add/docker/agent">agent</a>,
+							<a href="https://docs.portainer.io/admin/environments/add/docker/edge">Edge agent</a>,
+							<a href="https://docs.portainer.io/user/docker/host/setup">host setup</a>,
+							<a href="https://docs.portainer.io/user/docker/containers/stats">container stats</a>,
+							<a href="https://docs.portainer.io/admin/settings/general">backup</a>, <a href="https://docs.portainer.io/admin/user/roles">roles</a>,
+							<a href="https://docs.portainer.io/admin/settings/authentication">authentication</a>
+						</li>
+						<li>
+							<strong>Other:</strong>
+							<a href="https://github.com/portainer/portainer">README and license</a>,
+							<a href="https://www.portainer.io/blog/portainer-2-45-lts-release">release 2.45</a>,
+							<a href="https://docs.docker.com/reference/cli/docker/compose/down/">docker compose down</a>
+						</li>
+					</ul>
+					<p class="fineprint">Portainer is a trademark of its owner. RabbitHop is not affiliated with Portainer.</p>
+				</div>
+			</section>
+		</main>
+
+		<footer class="site-footer">
+			<div class="wrap">
+				<p>RabbitHop is open source under the EUPL-1.2 license. Made by Rabbit Company.</p>
+				<nav aria-label="Footer">
+					<a href="https://github.com/Rabbit-Company/RabbitHop">GitHub</a>
+					<a href="https://github.com/Rabbit-Company/RabbitHop/releases">Releases</a>
+					<a href="https://github.com/Rabbit-Company/RabbitHop#readme">Documentation</a>
+					<a href="compare.html">Compare</a>
+					<a href="https://rabbit-company.com/product?id=7&color=Black%20Heather&size=M">T-Shirt</a>
+					<a href="https://rabbit-company.com/donation">Donate</a>
+				</nav>
+			</div>
+		</footer>
+	</body>
+</html>

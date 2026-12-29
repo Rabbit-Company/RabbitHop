@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>RabbitHop vs Proxmox VE: Docker without a virtual machine</title>
+		<meta
+			name="description"
+			content="Proxmox VE runs virtual machines, RabbitHop manages containers on plain Linux. What the VM under Docker costs, what it gives you, and how to use both."
+		/>
+		<meta property="og:type" content="website" />
+		<meta property="og:title" content="RabbitHop vs Proxmox VE" />
+		<meta
+			property="og:description"
+			content="Proxmox VE runs virtual machines, RabbitHop manages containers on plain Linux. What the VM under Docker costs, what it gives you, and how to use both."
+		/>
+		<meta property="og:url" content="https://rabbithop.org/vs-proxmox" />
+		<meta property="og:site_name" content="RabbitHop" />
+		<meta property="og:image" content="https://rabbithop.org/og.png" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<link rel="canonical" href="https://rabbithop.org/vs-proxmox" />
+		<meta name="theme-color" content="#2563eb" />
+		<link rel="icon" href="logo.svg" type="image/svg+xml" />
+		<link rel="stylesheet" href="style.css" />
+		<script type="application/ld+json">
+			{
+				"@context": "https://schema.org",
+				"@type": "BreadcrumbList",
+				"itemListElement": [
+					{
+						"@type": "ListItem",
+						"position": 1,
+						"name": "RabbitHop",
+						"item": "https://rabbithop.org/"
+					},
+					{
+						"@type": "ListItem",
+						"position": 2,
+						"name": "Compare",
+						"item": "https://rabbithop.org/compare"
+					},
+					{
+						"@type": "ListItem",
+						"position": 3,
+						"name": "Proxmox VE",
+						"item": "https://rabbithop.org/vs-proxmox"
+					}
+				]
+			}
+		</script>
+	</head>
+	<body>
+		<a class="skip" href="#main">Skip to content</a>
+
+		<header class="wrap site-header">
+			<a class="brand" href="./"><img src="logo.svg" alt="" width="32" height="32" />RabbitHop</a>
+			<nav class="site-nav" aria-label="Main">
+				<a class="link" href="./#how">How it works</a>
+				<a class="link" href="./#features">Features</a>
+				<a class="link" href="compare.html" aria-current="page">Compare</a>
+				<a class="link" href="./#install">Install</a>
+				<a class="btn btn-ghost" href="https://github.com/Rabbit-Company/RabbitHop">GitHub</a>
+			</nav>
+		</header>
+
+		<main id="main">
+			<div class="wrap page-head">
+				<p class="eyebrow">Comparison</p>
+				<h1>RabbitHop and Proxmox VE</h1>
+				<p class="lead">
+					These two are not really rivals. Proxmox VE runs virtual machines. RabbitHop manages containers on Linux. The question is whether your containers need
+					a virtual machine underneath them.
+				</p>
+				<p class="hint">
+					Everything said about Proxmox VE was checked against its own documentation on 29 December 2026, and the sources are at the end. There is also a
+					<a href="compare.html">comparison with all the alternatives</a>.
+				</p>
+			</div>
+
+			<section id="layer" class="band">
+				<div class="wrap">
+					<h2>One layer less</h2>
+					<p class="section-lead">
+						Proxmox VE has no Docker of its own. Its documentation calls containers nested inside a virtual machine "a recommended practice", so Docker usually
+						ends up in a VM. RabbitHop runs it directly on the host.
+					</p>
+					<div class="layers-pair">
+						<figure class="layers">
+							<figcaption>Docker on Proxmox VE</figcaption>
+							<ol>
+								<li>Your containers</li>
+								<li>Docker</li>
+								<li class="extra">Virtual machine<small>A second Linux with its own kernel, its own memory and a virtual disk</small></li>
+								<li>Proxmox VE<small>Linux with KVM</small></li>
+								<li class="hw">Hardware</li>
+							</ol>
+						</figure>
+						<figure class="layers">
+							<figcaption>Docker with RabbitHop</figcaption>
+							<ol>
+								<li>Your containers</li>
+								<li>Docker or Podman<small>With the RabbitHop agent next to it</small></li>
+								<li>Linux</li>
+								<li class="hw">Hardware</li>
+							</ol>
+						</figure>
+					</div>
+				</div>
+			</section>
+
+			<section id="costs">
+				<div class="wrap">
+					<h2>What the virtual machine costs</h2>
+					<p class="section-lead">None of this is a fault of Proxmox VE. It is what any virtual machine brings with it.</p>
+					<ul class="how">
+						<li>
+							<h3>Memory</h3>
+							<p>
+								Proxmox VE asks for "Minimum 2 GB for the OS and Proxmox VE services, plus designated memory for guests". Every VM then runs a second Linux with
+								its own kernel, services and file cache before the first container starts. Containers on one host share a single kernel, and memory nobody uses
+								is free for whoever needs it.
+							</p>
+						</li>
+						<li>
+							<h3>Devices</h3>
+							<p>
+								A graphics card or a USB radio has to be passed through to one VM, and then, in the words of the Proxmox wiki, "you cannot use that device
+								anymore on the host or in any other VM". On a container host several containers can use the same graphics card.
+							</p>
+						</li>
+						<li>
+							<h3>Upkeep</h3>
+							<p>
+								There are two systems to keep updated, the hypervisor and the Linux in every VM, and disk space is divided between virtual disks. With RabbitHop
+								there is one Linux for each machine, and its updates are listed and installed from the same page as your containers.
+							</p>
+						</li>
+					</ul>
+				</div>
+			</section>
+
+			<section id="gives" class="band">
+				<div class="wrap">
+					<h2>What the virtual machine gives you</h2>
+					<p class="section-lead">These are real, and RabbitHop has none of them. If you need one, you need a hypervisor.</p>
+					<div class="pairs">
+						<article class="card other">
+							<h3>Only with virtual machines</h3>
+							<ul>
+								<li>Windows, BSD or a different Linux kernel next to each other on one machine</li>
+								<li>Hard separation between tenants, each with a kernel of its own</li>
+								<li>Moving a running machine to another node of a cluster without stopping it</li>
+								<li>High availability, which Proxmox VE offers from three nodes</li>
+								<li>Backups of whole machines, with Proxmox Backup Server</li>
+							</ul>
+						</article>
+						<article class="card">
+							<h3>What RabbitHop does instead</h3>
+							<ul>
+								<li>Moves a stack to another host with its volumes, folders and backup plan, with a short stop</li>
+								<li>Backs up the data of each stack, encrypted, in place of a disk image</li>
+								<li>Brings a stack back from its backup, on the same host or on another one</li>
+								<li>Keeps every version of a compose file, so the setup itself can be put back</li>
+								<li>Manages hosts in different places, with no cluster network between them</li>
+							</ul>
+						</article>
+					</div>
+				</div>
+			</section>
+
+			<section id="table">
+				<div class="wrap">
+					<h2>Side by side</h2>
+					<p class="section-lead">There are no marks in this table, because the two do different jobs.</p>
+					<div class="table-wrap" tabindex="0" role="region" aria-label="RabbitHop and Proxmox VE">
+						<table class="compare two">
+							<thead>
+								<tr>
+									<td></td>
+									<th scope="col" class="us">RabbitHop</th>
+									<th scope="col">Proxmox VE</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr>
+									<th scope="row">What it is</th>
+									<td class="us">A controller and agents, installed on the Linux you already run</td>
+									<td>A hypervisor, installed as the operating system of the machine</td>
+								</tr>
+								<tr>
+									<th scope="row">Virtual machines</th>
+									<td class="us">No</td>
+									<td>Yes, with KVM</td>
+								</tr>
+								<tr>
+									<th scope="row">Containers</th>
+									<td class="us">Docker and Podman, as compose stacks</td>
+									<td>LXC system containers. Application containers from OCI images are a technology preview</td>
+								</tr>
+								<tr>
+									<th scope="row">Docker and compose</th>
+									<td class="us">Deploys, updates, backs up and moves stacks</td>
+									<td>Its interface manages VMs and LXC containers. Docker inside a VM is managed from inside that VM</td>
+								</tr>
+								<tr>
+									<th scope="row">Several machines</th>
+									<td class="us">Hosts anywhere, also behind NAT. Each agent connects out to the controller</td>
+									<td>A cluster. Its nodes reach each other on UDP ports 5405 to 5412, over a network with consistent low latency</td>
+								</tr>
+								<tr>
+									<th scope="row">Moving a workload</th>
+									<td class="us">A stack moves to another host with a short stop</td>
+									<td>A running VM moves to another node of the cluster</td>
+								</tr>
+								<tr>
+									<th scope="row">High availability</th>
+									<td class="us">No</td>
+									<td>Yes, with at least three nodes</td>
+								</tr>
+								<tr>
+									<th scope="row">Backups</th>
+									<td class="us">The data of each stack: volumes, folders and database dumps, encrypted, to S3, SMB, NFS or a folder</td>
+									<td>Whole VMs and containers, also to Proxmox Backup Server</td>
+								</tr>
+								<tr>
+									<th scope="row">Firewall</th>
+									<td class="us">Rules for the host and for published container ports, in its own nftables table</td>
+									<td>A built in firewall for the cluster, its nodes and its guests</td>
+								</tr>
+								<tr>
+									<th scope="row">Monitoring</th>
+									<td class="us">History up to one year for every host and container, with alerts</td>
+									<td>Charts for nodes and guests. It does not look inside a VM at its containers</td>
+								</tr>
+								<tr>
+									<th scope="row">License</th>
+									<td class="us">EUPL-1.2</td>
+									<td>AGPL-3.0. Free to use. The enterprise repository and support come with a subscription</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+				</div>
+			</section>
+
+			<section id="both" class="band">
+				<div class="wrap">
+					<h2>Which one, or both</h2>
+					<p class="section-lead">
+						Many people keep Proxmox VE for the virtual machines they really need and still have Docker in several of them. RabbitHop works there too.
+					</p>
+					<ul class="how">
+						<li>
+							<h3>Proxmox VE alone</h3>
+							<p>When most of what you run are virtual machines, and the few containers you have do not need a tool of their own.</p>
+						</li>
+						<li>
+							<h3>RabbitHop on plain Linux</h3>
+							<p>
+								When everything you run is a container. A VM whose only job is to run Docker can become a plain Linux host, and its memory goes to your apps.
+							</p>
+						</li>
+						<li>
+							<h3>Both together</h3>
+							<p>Install a RabbitHop agent in every VM that runs Docker. They all show up in one place, next to your bare metal hosts and cloud servers.</p>
+						</li>
+					</ul>
+					<div class="hero-actions after">
+						<a class="btn btn-primary" href="./#install">Install guide</a>
+						<a class="btn btn-ghost" href="compare.html">All comparisons</a>
+					</div>
+				</div>
+			</section>
+
+			<section id="sources">
+				<div class="wrap">
+					<h2>Sources</h2>
+					<p class="section-lead">Read on 29 December 2026, in the documentation of Proxmox VE 9.</p>
+					<ul class="sources">
+						<li>
+							<strong>Documentation:</strong>
+							<a href="https://pve.proxmox.com/pve-docs/chapter-pve-installation.html">system requirements</a>,
+							<a href="https://pve.proxmox.com/pve-docs/chapter-pct.html">containers</a>,
+							<a href="https://pve.proxmox.com/pve-docs/chapter-qm.html">virtual machines</a>,
+							<a href="https://pve.proxmox.com/wiki/PCI(e)_Passthrough">PCI passthrough</a>,
+							<a href="https://pve.proxmox.com/pve-docs/chapter-pvecm.html">cluster manager</a>,
+							<a href="https://pve.proxmox.com/pve-docs/chapter-sysadmin.html">package repositories</a>
+						</li>
+						<li>
+							<strong>Website:</strong>
+							<a href="https://www.proxmox.com/en/products/proxmox-virtual-environment/features">features</a>,
+							<a href="https://www.proxmox.com/en/products/proxmox-virtual-environment/pricing">pricing</a>,
+							<a href="https://www.proxmox.com/en/about/company-details/press-releases/proxmox-virtual-environment-9-1">release 9.1</a>
+						</li>
+					</ul>
+					<p class="fineprint">Proxmox is a trademark of Proxmox Server Solutions GmbH. RabbitHop is not affiliated with Proxmox.</p>
+				</div>
+			</section>
+		</main>
+
+		<footer class="site-footer">
+			<div class="wrap">
+				<p>RabbitHop is open source under the EUPL-1.2 license. Made by Rabbit Company.</p>
+				<nav aria-label="Footer">
+					<a href="https://github.com/Rabbit-Company/RabbitHop">GitHub</a>
+					<a href="https://github.com/Rabbit-Company/RabbitHop/releases">Releases</a>
+					<a href="https://github.com/Rabbit-Company/RabbitHop#readme">Documentation</a>
+					<a href="compare.html">Compare</a>
+					<a href="https://rabbit-company.com/product?id=7&color=Black%20Heather&size=M">T-Shirt</a>
+					<a href="https://rabbit-company.com/donation">Donate</a>
+				</nav>
+			</div>
+		</footer>
+	</body>
+</html>

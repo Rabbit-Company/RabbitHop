@@ -9,6 +9,8 @@
 	--accent: #2563eb;
 	--accent-text: #ffffff;
 	--accent-soft: #e5edff;
+	--ok: #15803d;
+	--part: #b45309;
 	--code-bg: #111a2b;
 	--code-text: #e6ebf1;
 	--code-border: #111a2b;
@@ -30,6 +32,8 @@
 		--accent: #4f8cff;
 		--accent-text: #08101f;
 		--accent-soft: #19284a;
+		--ok: #3fb950;
+		--part: #d29922;
 		--code-bg: #0a0e14;
 		--code-text: #e6ebf1;
 		--code-border: #2a3441;
@@ -92,7 +96,8 @@ pre {
 }
 
 p code,
-li code {
+li code,
+td code {
 	background: var(--surface-2);
 	border: 1px solid var(--border);
 	border-radius: 6px;
@@ -568,6 +573,362 @@ h3 {
 	margin-top: 6px;
 }
 
+/* Comparison */
+
+#compare {
+	padding-top: 0;
+}
+
+.page-head {
+	padding-top: 40px;
+	padding-bottom: 64px;
+}
+
+.page-head .lead {
+	max-width: 68ch;
+}
+
+.page-head .hint {
+	max-width: 76ch;
+	margin-bottom: 0;
+}
+
+.site-nav a.link[aria-current="page"] {
+	color: var(--text);
+}
+
+.pairs {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 20px;
+}
+
+.pairs .card h3 {
+	margin-bottom: 14px;
+}
+
+.pairs .card p {
+	margin: 12px 0 0;
+	color: var(--muted);
+	font-size: 0.97rem;
+}
+
+.pairs .card p.what {
+	margin-top: -6px;
+	color: var(--text);
+	font-weight: 500;
+}
+
+.pairs .card p.pick {
+	margin-top: 16px;
+	padding-top: 14px;
+	border-top: 1px solid var(--border);
+}
+
+.pairs .card strong {
+	color: var(--text);
+}
+
+.card.other li::before {
+	background: var(--muted);
+}
+
+.after-link {
+	margin: 24px 0 0;
+	color: var(--muted);
+}
+
+.table-wrap {
+	overflow-x: auto;
+	background: var(--bg);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+}
+
+.compare {
+	width: 100%;
+	min-width: 1000px;
+	border-collapse: collapse;
+	font-size: 0.93rem;
+	line-height: 1.5;
+}
+
+.compare th,
+.compare td {
+	padding: 14px 16px;
+	text-align: left;
+	vertical-align: top;
+	border-bottom: 1px solid var(--border);
+}
+
+.compare tbody tr:last-child th,
+.compare tbody tr:last-child td {
+	border-bottom: 0;
+}
+
+.compare thead th {
+	font-size: 1rem;
+	white-space: nowrap;
+}
+
+.compare tbody th {
+	width: 13%;
+	font-weight: 600;
+}
+
+.compare tbody td {
+	width: 17.4%;
+	color: var(--muted);
+}
+
+.compare .us {
+	background: var(--accent-soft);
+	color: var(--text);
+}
+
+.compare thead .us {
+	color: var(--accent);
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* Marks: a tick for covered, a half disc for partly, a bar for not covered. The shape says it too, not only the color. */
+
+.mark {
+	position: relative;
+	display: block;
+	width: 18px;
+	height: 18px;
+	margin-bottom: 8px;
+	border: 2px solid var(--muted);
+	border-radius: 50%;
+}
+
+.mark::after {
+	content: "";
+	position: absolute;
+}
+
+.mark.yes {
+	border-color: var(--ok);
+	background: var(--ok);
+}
+
+.mark.yes::after {
+	left: 4px;
+	top: 1px;
+	width: 5px;
+	height: 9px;
+	border: solid var(--surface);
+	border-width: 0 2px 2px 0;
+	transform: rotate(45deg);
+}
+
+.mark.part {
+	border-color: var(--part);
+	background: linear-gradient(90deg, var(--part) 50%, transparent 50%);
+}
+
+.mark.no {
+	opacity: 0.7;
+}
+
+.mark.no::after {
+	left: 3px;
+	top: 6px;
+	width: 8px;
+	height: 2px;
+	background: var(--muted);
+}
+
+.legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 24px;
+}
+
+.legend span {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.legend .mark {
+	flex: none;
+	margin: 0;
+}
+
+.notes {
+	margin-top: 20px;
+	max-width: 86ch;
+	color: var(--muted);
+	font-size: 0.95rem;
+}
+
+.notes p {
+	margin: 0;
+}
+
+.notes p + p {
+	margin-top: 10px;
+}
+
+.notes strong {
+	color: var(--text);
+}
+
+.hero-actions.after {
+	margin-top: 36px;
+}
+
+.sources {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	color: var(--muted);
+	font-size: 0.95rem;
+}
+
+.sources li + li {
+	margin-top: 10px;
+}
+
+.sources strong {
+	color: var(--text);
+}
+
+.fineprint {
+	margin: 28px 0 0;
+	color: var(--muted);
+	font-size: 0.9rem;
+}
+
+.compare.two {
+	min-width: 640px;
+}
+
+.compare.two tbody th {
+	width: 22%;
+}
+
+.compare.two tbody td {
+	width: 39%;
+}
+
+.compare.tools tbody th {
+	width: 20%;
+}
+
+.compare.tools tbody td {
+	width: 40%;
+}
+
+.pairs .card:last-child:nth-child(odd) {
+	grid-column: 1 / -1;
+}
+
+.pairs .card:last-child:nth-child(odd) p {
+	max-width: 84ch;
+}
+
+.steps.on-plain .step {
+	background: var(--surface);
+	box-shadow: var(--shadow);
+}
+
+.steps.on-plain {
+	margin-bottom: 0;
+}
+
+.facts {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 20px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.facts li {
+	padding: 24px;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow);
+}
+
+.facts blockquote {
+	margin: 0;
+	padding-left: 14px;
+	border-left: 3px solid var(--accent);
+	font-weight: 500;
+}
+
+.facts p {
+	margin: 14px 0 0;
+	color: var(--muted);
+	font-size: 0.97rem;
+}
+
+.layers-pair {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	align-items: end;
+	gap: 32px;
+	max-width: 860px;
+}
+
+.layers {
+	margin: 0;
+}
+
+.layers figcaption {
+	margin-bottom: 14px;
+	font-weight: 600;
+}
+
+.layers ol {
+	display: grid;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.layers li {
+	padding: 14px 16px;
+	background: var(--bg);
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	font-weight: 600;
+	text-align: center;
+}
+
+.layers li small {
+	display: block;
+	margin-top: 2px;
+	color: var(--muted);
+	font-size: 0.85rem;
+	font-weight: 400;
+}
+
+.layers li.extra {
+	border: 2px dashed var(--part);
+	color: var(--part);
+}
+
+.layers li.hw {
+	background: var(--surface-2);
+	color: var(--muted);
+}
+
 /* Footer */
 
 .site-footer {
@@ -620,7 +981,9 @@ h3 {
 	}
 
 	.how,
-	.steps {
+	.steps,
+	.pairs,
+	.facts {
 		grid-template-columns: minmax(0, 1fr);
 		gap: 20px;
 	}
@@ -656,6 +1019,16 @@ h3 {
 	.features,
 	.more {
 		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.layers-pair {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 28px;
+	}
+
+	.page-head {
+		padding-top: 16px;
+		padding-bottom: 48px;
 	}
 
 	.more {

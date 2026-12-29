@@ -6,7 +6,7 @@
 		<title>RabbitHop: one web interface for every Docker host</title>
 		<meta
 			name="description"
-			content="Manage Docker and Podman hosts from one web interface: monitoring, compose stacks, image updates, encrypted backups, transfers, alerts and firewall. Open source and self-hosted."
+			content="Manage Docker and Podman hosts from one web interface: monitoring, compose stacks, image updates, encrypted backups, alerts and a firewall. Open source."
 		/>
 		<meta property="og:type" content="website" />
 		<meta property="og:title" content="RabbitHop: one web interface for every Docker host" />
@@ -14,9 +14,39 @@
 			property="og:description"
 			content="Install the agent on each server or VM, and the controller shows all hosts, compose projects and containers in one place, live."
 		/>
+		<meta property="og:url" content="https://rabbithop.org/" />
+		<meta property="og:site_name" content="RabbitHop" />
+		<meta property="og:image" content="https://rabbithop.org/og.png" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<link rel="canonical" href="https://rabbithop.org/" />
 		<meta name="theme-color" content="#2563eb" />
 		<link rel="icon" href="logo.svg" type="image/svg+xml" />
 		<link rel="stylesheet" href="style.css" />
+		<script type="application/ld+json">
+			{
+				"@context": "https://schema.org",
+				"@type": "SoftwareApplication",
+				"name": "RabbitHop",
+				"url": "https://rabbithop.org/",
+				"description": "Manage Docker and Podman hosts from one web interface: monitoring, compose stacks, image updates, encrypted backups, alerts and a firewall. Open source.",
+				"applicationCategory": "DeveloperApplication",
+				"operatingSystem": "Linux",
+				"license": "https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12",
+				"offers": {
+					"@type": "Offer",
+					"price": "0",
+					"priceCurrency": "EUR"
+				},
+				"author": {
+					"@type": "Organization",
+					"name": "Rabbit Company",
+					"url": "https://rabbit-company.com"
+				},
+				"sameAs": "https://github.com/Rabbit-Company/RabbitHop"
+			}
+		</script>
 	</head>
 	<body>
 		<a class="skip" href="#main">Skip to content</a>
@@ -26,6 +56,7 @@
 			<nav class="site-nav" aria-label="Main">
 				<a class="link" href="#how">How it works</a>
 				<a class="link" href="#features">Features</a>
+				<a class="link" href="compare.html">Compare</a>
 				<a class="link" href="#install">Install</a>
 				<a class="btn btn-ghost" href="https://github.com/Rabbit-Company/RabbitHop">GitHub</a>
 			</nav>
@@ -292,6 +323,40 @@
 				</div>
 			</section>
 
+			<section id="compare">
+				<div class="wrap">
+					<h2>Is it the right tool for you?</h2>
+					<p class="section-lead">
+						RabbitHop manages containers on Linux servers you already run. It is not an operating system and it does not run virtual machines.
+					</p>
+					<div class="pairs">
+						<article class="card">
+							<h3>RabbitHop fits when</h3>
+							<ul>
+								<li>You run Docker or Podman on more than one server, VM or mini PC and want all of them in one place</li>
+								<li>Your hosts sit behind NAT, or you do not want to open a port on them</li>
+								<li>You want backups, image updates, alerts and the firewall in the same tool as your compose stacks</li>
+								<li>You want containers directly on the machine, without a virtual machine in between taking its share of memory</li>
+								<li>You like plain compose files and want to keep them</li>
+							</ul>
+						</article>
+						<article class="card other">
+							<h3>Pick something else when</h3>
+							<ul>
+								<li>You need virtual machines: that is Proxmox VE</li>
+								<li>The machine is a NAS first and you want ZFS pools: that is TrueNAS</li>
+								<li>You run Kubernetes or Swarm: that is Portainer</li>
+								<li>You want your code built and put online on every git push: that is Coolify</li>
+								<li>You want one click apps on a single home server: that is CasaOS</li>
+							</ul>
+						</article>
+					</div>
+					<p class="after-link">
+						<a href="compare.html">See the full comparison</a> with Portainer, Dockge, Komodo, Coolify, Proxmox VE, TrueNAS and openmediavault.
+					</p>
+				</div>
+			</section>
+
 			<section id="install" class="band">
 				<div class="wrap">
 					<h2>Install in three steps</h2>
@@ -354,6 +419,7 @@
 					<a href="https://github.com/Rabbit-Company/RabbitHop">GitHub</a>
 					<a href="https://github.com/Rabbit-Company/RabbitHop/releases">Releases</a>
 					<a href="https://github.com/Rabbit-Company/RabbitHop#readme">Documentation</a>
+					<a href="compare.html">Compare</a>
 					<a href="https://rabbit-company.com/product?id=7&color=Black%20Heather&size=M">T-Shirt</a>
 					<a href="https://rabbit-company.com/donation">Donate</a>
 				</nav>
