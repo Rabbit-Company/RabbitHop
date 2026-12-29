@@ -1,3 +1,4 @@
+import { cpuTemperature } from "../../shared/cpu.ts";
 import type { MetricsSample } from "../../shared/protocol.ts";
 import { keepsHistory } from "./filesystems.ts";
 import { sql, withWriteLock } from "./index.ts";
@@ -10,6 +11,12 @@ export const HOST_TARGET = "";
  * Filesystems list and the full disk alert.
  */
 export const FS_TARGET = "fs:";
+/**
+ * The processor temperature and the swap of a host have a row each, under names no container can have either.
+ * They reuse the memory columns too: mem is the temperature in °C or the swap in use, and mem_limit the size of the swap.
+ */
+export const TEMP_TARGET = "temp:cpu";
+export const SWAP_TARGET = "swap:";
 
 export interface MetricRow {
 	host_id: number;
@@ -60,6 +67,13 @@ export function rowsFromSample(hostId: number, sample: MetricsSample, keepFilesy
 			pids: null,
 			samples: 1,
 		});
+		const blank = { cpu: null, cpu_max: null, net_rx: null, net_tx: null, blk_read: null, blk_write: null, pids: null, samples: 1 };
+		const temp = finite(cpuTemperature(h.temps));
+		if (temp !== null) rows.push({ host_id: hostId, target: TEMP_TARGET, ts, mem: temp, mem_max: temp, mem_limit: null, ...blank });
+		const swap = finite(h.swap);
+		const swapTotal = finite(h.swapTotal);
+		if (swap !== null && swapTotal !== null && swapTotal > 0)
+			rows.push({ host_id: hostId, target: SWAP_TARGET, ts, mem: swap, mem_max: swap, mem_limit: swapTotal, ...blank });
 		const mounts = new Set<string>();
 		for (const f of h.filesystems ?? []) {
 			const target = `${FS_TARGET}${f.mount}`;
@@ -287,6 +301,11 @@ export interface Series {
 	pids: (number | null)[];
 	/** Only for the host: one entry per filesystem with history in this span, in the same buckets. */
 	filesystems?: FilesystemSeries[];
+	/** Only for the host: the processor temperature in °C, its peak, and the swap in use and its size. */
+	temp?: (number | null)[];
+	tempMax?: (number | null)[];
+	swap?: (number | null)[];
+	swapTotal?: (number | null)[];
 }
 
 export interface FilesystemSeries {
@@ -363,6 +382,33 @@ async function filesystemSeries(hostId: number, level: Table, step: number, from
 		});
 }
 
+/** The temperature and swap rows of a host in the same buckets as its other values, with gaps as null. */
+async function hostExtras(
+	hostId: number,
+	level: Table,
+	step: number,
+	from: number,
+	to: number,
+): Promise<Required<Pick<Series, "temp" | "tempMax" | "swap" | "swapTotal">>> {
+	const table = level === "raw" ? sql`metrics_raw` : level === "1m" ? sql`metrics_1m` : sql`metrics_1h`;
+	const rows: { target: string; b: number | string; value: unknown; peak: unknown; size: unknown }[] = await sql`
+		SELECT target, ts - (ts % ${step}) AS b, AVG(mem) AS value, MAX(mem_max) AS peak, MAX(mem_limit) AS size
+		FROM ${table}
+		WHERE host_id = ${hostId} AND target IN (${TEMP_TARGET}, ${SWAP_TARGET}) AND ts >= ${from} AND ts < ${to}
+		GROUP BY 1, 2`;
+	const buckets = new Map(rows.map((r) => [`${r.target}|${Number(r.b)}`, r]));
+	const out = { temp: [], tempMax: [], swap: [], swapTotal: [] } as Required<Pick<Series, "temp" | "tempMax" | "swap" | "swapTotal">>;
+	for (let b = from; b < to; b += step) {
+		const temp = buckets.get(`${TEMP_TARGET}|${b}`);
+		const swap = buckets.get(`${SWAP_TARGET}|${b}`);
+		out.temp.push(num(temp?.value));
+		out.tempMax.push(num(temp?.peak));
+		out.swap.push(num(swap?.value));
+		out.swapTotal.push(num(swap?.size));
+	}
+	return out;
+}
+
 async function query(hostId: number, target: string, range: Range | null, level: Table, step: number, from: number, to: number): Promise<Series> {
 	const table = level === "raw" ? sql`metrics_raw` : level === "1m" ? sql`metrics_1m` : sql`metrics_1h`;
 	const rows: Record<string, unknown>[] = await sql`
@@ -390,7 +436,10 @@ async function query(hostId: number, target: string, range: Range | null, level:
 		blkWrite: [],
 		pids: [],
 	};
-	if (target === HOST_TARGET) out.filesystems = await filesystemSeries(hostId, level, step, from, to);
+	if (target === HOST_TARGET) {
+		out.filesystems = await filesystemSeries(hostId, level, step, from, to);
+		Object.assign(out, await hostExtras(hostId, level, step, from, to));
+	}
 	for (let b = from; b < to; b += step) {
 		const r = byBucket.get(b);
 		out.t.push(b);

@@ -32,6 +32,11 @@ function current(): Buffer {
 	return key;
 }
 
+/** The key itself, as the key file holds it. Only a backup of the controller has a reason to ask. */
+export function secretsKey(): string {
+	return current().toString("base64url");
+}
+
 /** AES-256-GCM with a random nonce, stored as v1.<nonce>.<tag>.<ciphertext>. */
 export function encrypt(plain: string): string {
 	if (plain === "") return "";

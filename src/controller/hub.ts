@@ -12,6 +12,7 @@ import {
 	type StorageReport,
 	type SystemReport,
 } from "../shared/protocol.ts";
+import { cpuTemperature } from "../shared/cpu.ts";
 import { randomToken } from "./lib/crypto.ts";
 import type { PowerState } from "../shared/ups.ts";
 
@@ -102,6 +103,9 @@ export function liveMetrics(hostId: number, sample: MetricsSample): Record<strin
 					cpus: h.cpus,
 					mem: round(h.mem),
 					memTotal: round(h.memTotal),
+					swap: round(h.swap),
+					swapTotal: round(h.swapTotal),
+					temp: round(cpuTemperature(h.temps), 1),
 					load1: round(h.load1, 2),
 					netRx: round(h.netRx),
 					netTx: round(h.netTx),

@@ -48,3 +48,23 @@ export function outputTime(date: Date, options: OutputTimeOptions = {}): string 
 export function localTimeZone(): string {
 	return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 }
+
+/**
+ * The moment a wall clock time such as 2026-11-16T14:43 names in a time zone, the local one when left out,
+ * or null for text that is no such time. A time skipped when clocks go forward gives the moment an hour later.
+ */
+export function zonedTime(local: string, timeZone?: string): Date | null {
+	const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(local.trim());
+	if (!m) return null;
+	const wall = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] ?? 0));
+	if (Number.isNaN(wall) || Number(m[2]) > 12 || Number(m[3]) > 31 || Number(m[4]) > 23 || Number(m[5]) > 59) return null;
+	/** What the clocks of the zone show at a moment, read as if it were UTC. */
+	const shown = (at: number): number => {
+		const parts: Record<string, number> = {};
+		for (const part of formatter(timeZone, "24h").formatToParts(new Date(at))) parts[part.type] = Number(part.value);
+		return Date.UTC(parts.year!, parts.month! - 1, parts.day!, parts.hour!, parts.minute!, parts.second!);
+	};
+	let at = wall;
+	for (let i = 0; i < 2; i++) at = wall - (shown(at) - at);
+	return new Date(at);
+}

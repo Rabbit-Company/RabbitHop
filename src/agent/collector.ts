@@ -7,6 +7,7 @@ import {
 	readCgroupCounters,
 	readFilesystems,
 	readHostCounters,
+	readTemperatures,
 	SYSTEM_ROOTS,
 	type ContainerCounters,
 	type ContainerReading,
@@ -108,9 +109,10 @@ export class Collector {
 		const running = await this.runtime.running();
 		const alive = new Set(running.map((c) => c.id));
 		for (const id of this.processes.keys()) if (!alive.has(id)) this.processes.delete(id);
-		const [host, filesystems, readings] = await Promise.all([
+		const [host, filesystems, temps, readings] = await Promise.all([
 			readHostCounters(this.roots),
 			readFilesystems(this.roots),
+			readTemperatures(this.roots),
 			Promise.all(
 				running.map(async (c): Promise<ContainerReading | null> => {
 					const counters = await this.counters(c.id);
@@ -124,6 +126,7 @@ export class Collector {
 			host,
 			filesystems,
 			readings.filter((r): r is ContainerReading => r !== null),
+			temps,
 		);
 	}
 }

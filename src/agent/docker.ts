@@ -1,4 +1,6 @@
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { parseCpuModel } from "../shared/cpu.ts";
 import { isImageId } from "../shared/validate.ts";
 import type {
 	ContainerAction,
@@ -251,8 +253,10 @@ export class RuntimeClient {
 		return { version, info };
 	}
 
-	async facts(agentVersion: string): Promise<HostFacts> {
-		const { version, info } = await this.connect();
+	/** The engine knows how many CPUs the host has but not which, so the model comes from /proc. */
+	async facts(agentVersion: string, proc = "/proc"): Promise<HostFacts> {
+		const [{ version, info }, cpuinfo] = await Promise.all([this.connect(), readFile(`${proc}/cpuinfo`, "utf8").catch(() => "")]);
+		const cpuModel = parseCpuModel(cpuinfo);
 		const security: string[] = Array.isArray(info.SecurityOptions) ? info.SecurityOptions : [];
 		const rootless = security.some((s) => s.includes("rootless")) || /\/run\/user\/\d+\//.test(this.socket);
 		return {
@@ -261,6 +265,7 @@ export class RuntimeClient {
 			kernel: String(info.KernelVersion ?? version.KernelVersion ?? ""),
 			arch: String(info.Architecture ?? version.Arch ?? ""),
 			cpus: Number(info.NCPU ?? 0),
+			...(cpuModel ? { cpuModel } : {}),
 			memoryBytes: Number(info.MemTotal ?? 0),
 			runtime: this.runtime,
 			runtimeVersion: String(version.Version ?? ""),

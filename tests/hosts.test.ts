@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { sql, timestamp } from "../src/controller/db/index.ts";
-import { createHost, enrollHost, getHost, renewJoinToken, verifyAgent } from "../src/controller/db/hosts.ts";
+import { createHost, enrollHost, getHost, renewJoinToken, saveFacts, verifyAgent } from "../src/controller/db/hosts.ts";
 import { hashToken } from "../src/controller/lib/crypto.ts";
 import { installScript } from "../src/controller/routes/api/agent.ts";
 import { get, ORIGIN, post, signIn, testApp } from "./helpers.ts";
@@ -83,6 +83,37 @@ describe("host pages", () => {
 		expect(page).toContain("The agent is offline");
 		expect((await get(app, "/hosts/999999", user.cookie)).status).toBe(404);
 		expect((await get(app, "/hosts/abc", user.cookie)).status).toBe(404);
+	});
+
+	test("the processor is named on the overview and the host page, and left out for agents that report none", async () => {
+		const { app } = testApp();
+		const user = await signIn(app);
+		const facts = {
+			hostname: "ryzen",
+			os: "Debian GNU/Linux 13",
+			kernel: "6.12.0",
+			arch: "x86_64",
+			cpus: 16,
+			memoryBytes: 64 * 1024 ** 3,
+			runtime: "docker" as const,
+			runtimeVersion: "27.4.0",
+			apiVersion: "1.45",
+			rootless: false,
+			agentVersion: "1.5.0",
+		};
+		const named = await createHost("ryzen");
+		await enrollHost(named.token, "ryzen");
+		await saveFacts(named.host.id, { ...facts, cpuModel: "AMD Ryzen 7 5700G with Radeon Graphics" });
+		const unnamed = await createHost("older-agent");
+		await enrollHost(unnamed.token, "older-agent");
+		await saveFacts(unnamed.host.id, facts);
+
+		const overview = await (await get(app, "/", user.cookie)).text();
+		expect(overview).toContain("<dt>Processor</dt>");
+		expect(overview).toContain(`<dd title="AMD Ryzen 7 5700G with Radeon Graphics">AMD Ryzen 7 5700G</dd>`);
+		const page = await (await get(app, `/hosts/${named.host.id}`, user.cookie)).text();
+		expect(page).toContain(`<span class="muted small" title="AMD Ryzen 7 5700G with Radeon Graphics">AMD Ryzen 7 5700G</span>`);
+		expect(await (await get(app, `/hosts/${unnamed.host.id}`, user.cookie)).text()).not.toContain("AMD Ryzen");
 	});
 
 	test("storage page shows NVMe health and a degraded mirror", async () => {

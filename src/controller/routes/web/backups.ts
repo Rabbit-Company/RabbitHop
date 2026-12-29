@@ -23,8 +23,11 @@ import {
 	listTransfers,
 	savePlan,
 	updateDestination,
+	type Destination,
 	type Plan,
 } from "../../db/backups.ts";
+import { getControllerPlan, listControllerBackups } from "../../db/controller-backups.ts";
+import { controllerCard } from "../../ssr/pages/controller-backups.ts";
 import { getHost, listHosts, type Host } from "../../db/hosts.ts";
 import { getStack, getVersion, type Stack } from "../../db/stacks.ts";
 import { alwaysRestartServices } from "../../../shared/compose.ts";
@@ -58,6 +61,13 @@ export interface KeyFlash extends Flash {
 }
 
 const BACKUPS: Crumb = { label: "Backups", href: "/backups" };
+
+/** Whether and when the controller itself is backed up, for the Backups page. */
+async function controllerCardFor(destinations: Destination[]): Promise<SafeHtml> {
+	const plan = await getControllerPlan();
+	const [last] = await listControllerBackups(1);
+	return controllerCard({ plan, destination: destinations.find((d) => d.id === plan?.destinationId) ?? null, last: last ?? null });
+}
 
 export function backupRoutes(app: Web<AppState>, hub: Hub, backups: Backups): void {
 	async function render(
@@ -231,7 +241,11 @@ export function backupRoutes(app: Web<AppState>, hub: Hub, backups: Backups): vo
 		return render(
 			auth,
 			{ title: "Backups", crumbs: [{ label: "Datacenter", href: "/" }, { label: "Backups" }] },
-			overviewPage({ destinations: seesAllHosts() ? withUsage : withUsage.filter((d) => rows.some((r) => r.destination?.id === d.id)), rows }),
+			overviewPage({
+				destinations: seesAllHosts() ? withUsage : withUsage.filter((d) => rows.some((r) => r.destination?.id === d.id)),
+				rows,
+				controller: auth.user.role === "admin" ? await controllerCardFor(destinations) : undefined,
+			}),
 		);
 	});
 

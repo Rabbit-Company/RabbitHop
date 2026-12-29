@@ -28,6 +28,7 @@ Agents connect out to the controller, so hosts behind NAT work and no agent port
 **Monitoring**
 
 - CPU, memory, load, network, disk I/O and filesystems for every host and container, sampled every 10 seconds
+- The processor of every host by name, its temperature and how much swap is in use
 - Disk space history for every filesystem of a host, with history and alerts switched per filesystem
 - An estimate of when each filesystem fills up, from the growth of the last week
 - History charts from 1 hour to 1 year: drag to zoom in, pan, open any chart full screen, and a zoomed window loads at the finest detail still stored
@@ -51,6 +52,7 @@ Agents connect out to the controller, so hosts behind NAT work and no agent port
 - Deploys wait for healthchecks and fail when a container is unhealthy, crashes or keeps restarting
 - Projects already running on a host can be adopted where they are
 - A service can run on a cron schedule instead of staying up, for backup and sync jobs, with its output, result and an alert when it fails
+- Deploy tokens for CI: a pipeline that pushed new images redeploys its stack with one request, and can do nothing else
 
 **Image updates**
 
@@ -66,6 +68,7 @@ Agents connect out to the controller, so hosts behind NAT work and no agent port
 - A schedule and retention per stack, with verify and restore
 - Incremental, encrypted backups of whole SMB and NFS shares to S3 (AWS, Cloudflare R2, Backblaze B2, Wasabi), SMB, NFS or a folder: only changed files are read and uploaded, and identical data is stored once
 - A recovery key that decrypts backups without the controller
+- A backup of the controller itself, its database and secrets key, on a schedule to the same destinations, with one command to put it back
 - Moving a stack to another host in one step, with its volumes, its folders on the host and its backup plan, directly between the hosts with a short stop or through a backup
 
 **Firewall**
@@ -78,8 +81,9 @@ Agents connect out to the controller, so hosts behind NAT work and no agent port
 
 **Alerts**
 
-- Offline hosts, high CPU or memory, full filesystems and ones that will fill up within days, degraded or rebuilding RAID and mismatches found by a check, failing drives and failed self-tests, a UPS on battery, unhealthy or crashed containers, failed backups, deploys and scheduled runs, new image versions
+- Offline hosts, high CPU or memory, a processor running hot, full filesystems and ones that will fill up within days, degraded or rebuilding RAID and mismatches found by a check, failing drives and failed self-tests, a UPS on battery, unhealthy or crashed containers, failed backups, deploys and scheduled runs, new image versions
 - Sent to ntfy, Discord, email or a signed webhook
+- Silences for one alert, a host or a rule, right now or planned ahead for maintenance, and no offline alert for a host you reboot from RabbitHop
 - CPU, memory and container alerts link to the charts and logs zoomed to five minutes before the trouble started until five minutes after the alert fired
 
 **Settings per user**
@@ -174,7 +178,7 @@ Back up `/var/lib/rabbithop`, or the `data` volume with Docker, before you updat
 
 The controller asks GitHub for the latest release every `UPDATE_CHECK_HOURS`. When a newer one is out, the Updates page shows it with the release notes and the command for how this controller was installed, the footer of every page says so, and the "RabbitHop update available" alert fires once. It never installs anything on its own. Set `CONTROLLER_UPDATE_CHECK=false` to turn the check off.
 
-- **Installed with the script:** run the install command again. It installs the latest release and keeps your settings. Add `VERSION=v1.5.1` to pick a release.
+- **Installed with the script:** run the install command again. It installs the latest release and keeps your settings. Add `VERSION=v1.6.0` to pick a release.
 - **With Docker:** `git pull`, then `docker compose up -d --build`. The `data` volume is kept.
 - **From source:** `git pull`, `bun install`, then restart it.
 
@@ -208,6 +212,10 @@ The agent samples every 10 seconds, also while the controller is unreachable. It
 - The host's Metrics tab charts the share of each filesystem in use, one line each for up to six filesystems. The table lists all of them. On the host's Settings tab, each filesystem can stop keeping history or stop raising the "Filesystem almost full" and "Filesystem fills up soon" alerts. History already recorded stays until it ages out.
 - The Filesystems list on the Storage tab says when each filesystem fills up at its current growth, like "Full in about 12 days at 4 GB a day". The estimate is a straight line through the minute averages of the last 7 days. It starts after an hour of history and says how much it is based on, so an estimate from a few hours reads as a first guess. The controller works it out every 10 minutes in the background, one query per host, so pages and alert checks only read the result.
 - Container CPU is shown as a share of the whole host, like the host itself. 100% means every core is busy.
+- The processor's name comes from `/proc/cpuinfo`, tidied up for display (`AMD Ryzen 7 5800X` for `AMD Ryzen 7 5800X 8-Core Processor`). ARM boards that only give a part number, such as a Raspberry Pi, show the core's name (`Cortex-A76`).
+- The processor's temperature comes from the host's own sensors in `/sys/class/hwmon` (`coretemp` on Intel, `k10temp` or `zenpower` on AMD, the package or die reading when there is one, the hottest core otherwise), or from the processor's thermal zone on boards without them. Sensors of other parts, such as drives, are not read, so a sleeping disk stays asleep. It shows next to the CPU use and as its own chart, in °C. Most virtual machines have no sensor, and then nothing is shown.
+- Swap in use shows under memory when the host has swap, and as a second line on the memory chart.
+- The processor's name, its temperature and swap need agent 1.6.0 or newer on the host. Older agents keep working and show the rest.
 - History is keyed by container name, so it continues when compose recreates a container.
 - Network traffic shows in bits per second by default, counted in steps of 1000 like line speeds, so 125 KB/s reads 1 Mbps. Disk traffic stays in bytes per second. Each user can switch network traffic to bytes per second in Settings.
 
@@ -320,7 +328,46 @@ The output streams to the browser and is kept with the deploy. The agent uses Do
 
 The editor checks the file while you type: valid YAML, a services map, an image or build for every service, port mappings, and volumes, networks and services that are used but not declared. "Check on host" runs `compose config` on the host without changing anything.
 
-.env contents are encrypted on the controller with AES-256-GCM. The key is `SECRETS_KEY`, or a key created in `data/secret.key` on first use. Back it up with the database, because the stack .env files cannot be read without it. Diffs show which keys changed, never values.
+.env contents are encrypted on the controller with AES-256-GCM. The key is `SECRETS_KEY`, or a key created in `data/secret.key` on first use. Back it up with the database, because the stack .env files cannot be read without it. [Backing up the controller](#backing-up-the-controller) does both. Diffs show which keys changed, never values.
+
+### Deploying from CI
+
+A deploy token lets a pipeline redeploy one stack right after it pushed new images. Make one on the stack's Settings tab, as an admin. It is shown once, stored only as a digest, and can be revoked there, where each token also shows when and from which address it was last used.
+
+```bash
+curl -fsS -X POST -H "Authorization: Bearer $DEPLOY_TOKEN" https://rabbithop.example.com/api/v1/deploy
+```
+
+The token names the stack, so the address is the same for every stack. The request pulls the images of the compose file and deploys the current version, like **Pull images** followed by **Deploy**. With `?pull=false`, or `{"pull": false}` as a JSON body, it deploys with the images the host already has. The answer comes at once with status 202:
+
+```json
+{
+	"stack": "shop",
+	"deploy": {
+		"id": 412,
+		"status": "running",
+		"action": "upgrade",
+		"startedAt": "2026-12-29T10:15:00.000Z",
+		"finishedAt": null,
+		"url": "https://rabbithop.example.com/hosts/3/stacks/7/deploys/412",
+		"statusUrl": "https://rabbithop.example.com/api/v1/deploys/412"
+	}
+}
+```
+
+To make the pipeline fail when the deploy does, ask `statusUrl` with the same token until `status` is `ok` or `failed`:
+
+```bash
+status_url=$(curl -fsS -X POST -H "Authorization: Bearer $DEPLOY_TOKEN" https://rabbithop.example.com/api/v1/deploy | jq -r .deploy.statusUrl)
+while :; do
+	status=$(curl -fsS -H "Authorization: Bearer $DEPLOY_TOKEN" "$status_url" | jq -r .deploy.status)
+	[ "$status" = running ] || break
+	sleep 5
+done
+[ "$status" = ok ]
+```
+
+A stack that is already deploying answers 409, an offline host 503 and a missing or revoked token 401. A token reaches its own stack and its own deploys only, a stack has at most 20 of them, and 120 deploy requests in 10 minutes are accepted from one address. Every deploy started this way is in the audit log with the token's name, and a failed one raises the **Deploy or update failed** alert like any other. A stack that moves to another host keeps its tokens.
 
 Projects started by hand appear under "Running projects not managed here" on the Stacks tab. Adopting one works when it uses a single compose file, because the agent finds the file through the labels compose puts on its containers. Removing a stack can take it down first and, for stacks the controller created, delete their folder. Adopted folders are never deleted.
 
@@ -377,6 +424,38 @@ Plans run on a cron schedule in the controller's time zone (Bun's cron parser, s
 Restore checks and stages the chosen archives before stopping the stack, then replaces each chosen folder or file. If a replacement fails, earlier replacements are rolled back before the containers restart. The restore page shows each host path and lets you map bind mounts and local files to another absolute path. Relative paths in a backup follow the current stack folder. Database dumps and SQLite snapshots are not loaded automatically, so a restore never replaces a running database by surprise. Load a database dump by hand, for example `gunzip < db.sql.gz | docker exec -i shop-db-1 psql -U postgres`. To recover a SQLite snapshot, decrypt it as above, stop the application, move aside the old database and its `-wal` and `-shm` files, put the standalone snapshot at the original database path, check file ownership, then start the application. Container images, external services and their credentials still need to be available separately.
 
 Each stack backup is a full copy. That keeps restores simple and independent of other backups, at the cost of more storage than an incremental tool. Shares, which are often much larger, are backed up incrementally instead, see below.
+
+### Backing up the controller
+
+The controller's database holds every stack with its versions and .env values, the backup plans and destination keys, alert rules, accounts and settings. **Backups**, then **Controller**, backs it up on a schedule to any destination, together with the secrets key that reads the encrypted values in it. Only admins see the page.
+
+- **What is stored:** one folder per backup, `rabbithop-controller/<date>-<time>-<number>/`, with the database (`database.sqlite.gz.dmbak`, or `database.pgdump.dmbak` on PostgreSQL), the secrets key (`secret.key.dmbak`), a `manifest.json` and a `README.txt` that says how to restore. The `.dmbak` files are encrypted in the same format as every other backup, but with a key of their own, the recovery key of the controller backup. A destination's key is sent to the hosts that back up to it, and a backup that holds every secret of every host must not open with a key one host knows. This key never leaves the controller.
+- **Chart history:** left out unless you tick it. The metrics of hosts, containers, endpoints and UPS units are most of the database, and the charts fill again without them.
+- **SQLite:** the copy is made with `VACUUM INTO` by a second process over its own connection, so it is consistent and the controller keeps answering while a large database is read. It is checked with `PRAGMA quick_check` before it is sent. The copy is written beside the database first, so the disk needs room for it.
+- **PostgreSQL:** the controller runs `pg_dump` in its custom format, which has to be installed where the controller runs and be at least as new as the server. The Docker image does not include it. Without it the backup fails and says so, and backing the database up with your own tooling plus a copy of `secret.key` does the same job.
+- **Destinations:** the controller sends the backup itself, not an agent. S3 storage works everywhere. A folder destination is a folder on the controller's machine, which guards against a bad change but not against losing that machine. SMB and NFS are mounted by the controller, which needs root and `cifs-utils` or `nfs-common`, so not in the Docker image.
+- **A destination of its own:** hosts that back up to a destination hold its storage credentials. They cannot read the controller's backups, but someone who takes over such a host could delete them. A bucket or share with its own credentials, used only for the controller, rules that out, and the page says when the chosen destination is shared.
+- **Retention and alerts:** the same daily, weekly and monthly retention as stacks. A failed backup raises the **Backup failed** alert.
+
+**Keep the recovery key of the controller backup outside RabbitHop.** The page shows it when the plan is first saved, and again with **Show recovery key**, which is recorded in the audit log. It is stored in the very database this backs up, so a password manager or a printout is what opens the backup when the controller is gone. To restore:
+
+1. Install the controller on the new machine and stop it (`systemctl stop rabbithop-controller` after the install script).
+2. Download the folder of one backup from the destination, for example with `rclone copy` or `aws s3 cp --recursive`.
+3. Run the restore with the recovery key:
+
+```bash
+rabbithop-controller restore --key <recovery key> --from ./20261229-030000-41
+# installed with the install script: as root, and with --force, because the first start made an empty database
+sudo rabbithop-controller restore --key <recovery key> --from ./20261229-030000-41 --force
+# with Docker
+docker compose run --rm -v "$PWD/20261229-030000-41:/restore:ro" controller /app/dist/controller restore --key <recovery key> --from /restore
+```
+
+4. Start the controller.
+
+The restore writes the database and `secret.key` where the controller reads them: `DATABASE_URL` and `SECRETS_KEY_FILE` when they are set, otherwise the settings of the service the install script set up (which is why it runs as root there), otherwise `./data`. `--database <file>` and `--key-file <file>` name other places. Both files are readable by their owner only, and a restore run as root hands them to the user the service runs as. It refuses to replace a database or key that is already there unless you add `--force`, and it checks the database before putting it in place. For PostgreSQL it unpacks the dump to `./rabbithop-controller.pgdump` (or `--dump <file>`) and prints the `pg_restore` command that loads it into an empty database. Delete that file once it is loaded: it holds the whole database unencrypted. When `SECRETS_KEY` is set in the environment, set it to the restored key or remove it.
+
+Hosts connect again on their own when the controller answers at the address it had before. Hosts added after the backup was made are unknown to it and join again like new ones. Backups of stacks and shares made after it are still at their destinations but no longer listed.
 
 ### Backing up shares
 
@@ -457,6 +536,7 @@ Every 30 seconds the controller looks at what the agents report. A condition has
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | Host offline                           | 2 minutes without the agent                                                                                    |
 | Host CPU or memory high                | above 90% for 10 minutes                                                                                       |
+| Host running hot                       | processor above 85 °C for 10 minutes, on hosts that have a temperature sensor                                  |
 | Filesystem almost full                 | above 90%                                                                                                      |
 | Filesystem fills up soon               | full within 7 days at the growth of the last week, once there is a day of history                              |
 | Software RAID degraded                 | an array is missing a member                                                                                   |
@@ -482,6 +562,16 @@ Every 30 seconds the controller looks at what the agents report. A condition has
 | Metrics endpoint unreachable           | an endpoint on the Metrics page cannot be read for 5 minutes                                                   |
 
 Each rule can be turned off, given another threshold or duration, and sent to some channels only, on the Alerts page. Alerts of a host whose agent is offline stay open, because there is no data to say they are over. Right after the controller starts, offline hosts are reported only after 3 minutes, so agents have time to reconnect.
+
+### Silences
+
+A silence keeps alerts from being sent while you work on something, without turning a rule off for everyone and forgetting to turn it on again.
+
+- **One alert:** **Silence 1 h** next to a firing alert on the Alerts page.
+- **A host or a rule:** the Silences section of the Alerts page silences every alert of one host, one rule everywhere, or one rule on one host, for 15 minutes up to 30 days. The host's page links there with the host filled in. Give it a start time to plan a maintenance window ahead, at most a year from now. A silence can be ended early.
+- **What it does:** alerts are still worked out and listed, marked as silenced, but nothing is sent to the channels and they do not count in the header. An alert that still fires when its silence ends is sent then. One that started and cleared under a silence is never sent, neither when it starts nor when it clears.
+- **Reboots:** rebooting a host from RabbitHop silences **Host offline** for that host for 10 minutes. A host that is not back by then is reported.
+- **Who:** operators and admins. An account limited to some hosts can only silence those hosts. Every silence is in the audit log with who made it and why.
 
 Channels:
 
@@ -583,6 +673,7 @@ The agent talks to the Docker socket, which is equal to root on that host. Whoev
 - Forms carry a CSRF token, writes from other origins are refused and the browser socket checks the origin.
 - Environment variable values are never sent to the controller, only their names.
 - Direct transfers and network checks open a port on an agent only while they run, and answer only requests with a token made for them. Transfer data is encrypted and authenticated with a key made for each transfer, and changes are unpacked apart and moved into place without following links.
+- Deploy tokens are stored only as digests, made and revoked by admins, and open one request: redeploy the stack they belong to. `/api/v1` takes nothing from a browser session, so a signed in browser cannot be tricked into calling it.
 - Metrics endpoints are added by admins only, read only over HTTP and HTTPS without following redirects, and their tokens and passwords are stored encrypted and sent only to the agent that reads them. An endpoint can point anywhere the reading host reaches, so add only addresses you mean to read.
 - Every action, sign in and failed sign in is in the audit log.
 

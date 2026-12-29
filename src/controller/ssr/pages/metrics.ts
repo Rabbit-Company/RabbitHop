@@ -1,6 +1,7 @@
 import type { ContainerMetrics, DiskUsage, Filesystem, HostMetrics } from "../../../shared/protocol.ts";
 import { fieldText, type LiveField, type LiveValues } from "../../../shared/live.ts";
 import { bytes, fraction, meterTone, percent, type NetworkUnit } from "../../../shared/units.ts";
+import { cpuTemperature } from "../../../shared/cpu.ts";
 import { RANGES, type Range } from "../../db/metrics.ts";
 import { keepsHistory } from "../../db/filesystems.ts";
 import { FORECAST_DAYS, forecast, MIN_SPAN_HOURS, trendOf, untilFull, type Trend } from "../../forecasts.ts";
@@ -17,7 +18,19 @@ export function meter(share: number | null): SafeHtml {
 
 export function hostValues(h: HostMetrics | null | undefined): LiveValues | null {
 	if (!h) return null;
-	return { cpu: h.cpu, cpus: h.cpus, mem: h.mem, memLimit: h.memTotal, netRx: h.netRx, netTx: h.netTx, blkRead: h.blkRead, blkWrite: h.blkWrite };
+	return {
+		cpu: h.cpu,
+		cpus: h.cpus,
+		mem: h.mem,
+		memLimit: h.memTotal,
+		netRx: h.netRx,
+		netTx: h.netTx,
+		blkRead: h.blkRead,
+		blkWrite: h.blkWrite,
+		temp: cpuTemperature(h.temps),
+		swap: h.swap ?? null,
+		swapTotal: h.swapTotal ?? null,
+	};
 }
 
 export function containerValues(c: ContainerMetrics | null | undefined, cpus: number | null): LiveValues | null {
@@ -31,12 +44,30 @@ export function live(
 	target: string,
 	field: LiveField,
 	values: LiveValues | null,
-	options: { meter?: boolean; detail?: string; network?: NetworkUnit } = {},
+	/** `after` follows the detail on the same line, such as another live value. */
+	options: { meter?: boolean; detail?: string; network?: NetworkUnit; after?: SafeHtml } = {},
 ): SafeHtml {
 	const { text, share } = fieldText(field, values, options.network);
 	return html`<span class="metric" data-m-host="${hostId}" data-m-target="${target}" data-m-field="${field}"
 		><span class="metric-text">${text}</span
-		>${options.detail ? html` <span class="metric-detail muted">${options.detail}</span>` : ""}${options.meter ? meter(share) : ""}</span
+		>${options.detail ? html` <span class="metric-detail muted">${options.detail}</span>` : ""}${options.after ?? ""}${options.meter ? meter(share) : ""}</span
+	>`;
+}
+
+/** The processor temperature of a host, kept current, or nothing for a host that reports none. */
+export function liveTemperature(hostId: number, h: HostMetrics | null | undefined): SafeHtml {
+	const values = hostValues(h);
+	if (values?.temp === null || values?.temp === undefined) return html``;
+	return html`<span class="metric metric-detail muted" title="Processor temperature" data-m-host="${hostId}" data-m-target="" data-m-field="temp"
+		>at <span class="metric-text">${fieldText("temp", values).text}</span></span
+	>`;
+}
+
+/** The swap of a host in use, kept current, or nothing for a host without swap. */
+export function liveSwap(hostId: number, h: HostMetrics | null | undefined): SafeHtml {
+	if (!h?.swapTotal) return html``;
+	return html`<span class="metric muted small" data-m-host="${hostId}" data-m-target="" data-m-field="swap"
+		>Swap <span class="metric-text">${fieldText("swap", hostValues(h)).text}</span> of ${bytes(h.swapTotal)}</span
 	>`;
 }
 
@@ -51,13 +82,15 @@ export function rangeRow(path: string, current: Range): SafeHtml {
 	</nav>`;
 }
 
-const CHARTS = [
+/** Charts marked host are drawn only for a host. An optional one is hidden while the host has no history for it. */
+const CHARTS: { key: string; title: string; host?: boolean; optional?: boolean }[] = [
 	{ key: "cpu", title: "CPU" },
 	{ key: "mem", title: "Memory" },
 	{ key: "net", title: "Network" },
 	{ key: "blk", title: "Disk I/O" },
-	{ key: "disk", title: "Disk space" },
-] as const;
+	{ key: "disk", title: "Disk space", host: true },
+	{ key: "temp", title: "Temperature", host: true, optional: true },
+];
 
 /**
  * Charts for one host or container, the host with its disk space as well. The browser draws them from /hosts/{id}/metrics.json.
@@ -95,9 +128,9 @@ export function chartsPanel(input: {
 		</div>
 		<p class="charts-hint muted small">Drag across a chart to zoom in, Shift and drag to pan, Ctrl and scroll to zoom, double click to reset.</p>
 		<div class="chart-grid">
-			${CHARTS.filter((c) => c.key !== "disk" || input.target === "").map(
+			${CHARTS.filter((c) => !c.host || input.target === "").map(
 				(c) =>
-					html`<figure class="chart" data-chart="${c.key}" data-chart-empty="${emptyNote(c.key)}">
+					html`<figure class="chart" data-chart="${c.key}" data-chart-empty="${emptyNote(c.key)}" ${c.optional ? html`data-chart-optional hidden` : ""}>
 						<figcaption>
 							<span class="chart-title">${c.title}</span>
 							<span class="chart-caption-end">

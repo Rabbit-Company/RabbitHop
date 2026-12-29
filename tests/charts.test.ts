@@ -26,6 +26,16 @@ test("a zoomed window's finer buckets replace the coarse ones they cover", () =>
 	expect(mergeView(base, null).cpu).toEqual([1, 2, 3, 4, 5]);
 });
 
+test("temperature and swap merge like the other values, and are empty for history that has none", () => {
+	const base = { ...series(0, 60, [1, 2, 3]), temp: [50, 51, 52], swap: [5, 6, 7], swapTotal: [100, 100, 100] };
+	const detail = { ...series(60, 30, [7, 8]), temp: [60, 61], swap: [8, 9], swapTotal: [100, 100] };
+	const view = mergeView(base, detail);
+	expect(view.temp).toEqual([50, 60, 61, 52]);
+	expect(view.swap).toEqual([5, 8, 9, 7]);
+	expect(mergeView(base, series(60, 30, [7, 8])).temp).toEqual([50, null, null, 52]);
+	expect(mergeView(series(0, 60, [1, 2]), null).temp).toEqual([null, null]);
+});
+
 test("filesystems merge by mount, with gaps where a side has no line for one", () => {
 	const fs = (mount: string, used: (number | null)[]) => ({ mount, used, size: used.map(() => 100) });
 	const base = { ...series(0, 60, [1, 2, 3]), filesystems: [fs("/srv", [10, 11, 12]), fs("/", [50, 51, 52])] };

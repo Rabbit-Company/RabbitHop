@@ -4,8 +4,18 @@ import { createHmac } from "node:crypto";
 import { channelValues, deliver, parseChannel, type Notice } from "../src/controller/alerts/channels.ts";
 import { Alerting, conditions, windowLink } from "../src/controller/alerts/engine.ts";
 import { defaultSetting, RULES, type RuleId } from "../src/controller/alerts/rules.ts";
+import { silenceFor } from "../src/controller/alerts/silences.ts";
 import { firingCount } from "../src/controller/alerts/state.ts";
-import { createChannel, firingAlerts, openAlert, recentAlerts, saveRuleSetting } from "../src/controller/db/alerts.ts";
+import {
+	createChannel,
+	createSilence,
+	firingAlerts,
+	listSilences,
+	openAlert,
+	recentAlerts,
+	saveRuleSetting,
+	type Silence,
+} from "../src/controller/db/alerts.ts";
 import { sql, timestamp } from "../src/controller/db/index.ts";
 import { createHost, enrollHost, getHost } from "../src/controller/db/hosts.ts";
 import { createStack } from "../src/controller/db/stacks.ts";
@@ -80,6 +90,15 @@ describe("conditions", () => {
 		expect(
 			conditions({ ...base, online: () => true, hub: { snapshot: () => ({ containers: [container("web")] }) as Snapshot, latest: () => sample() } }),
 		).toEqual([]);
+	});
+
+	test("a hot processor is reported, and a host without a processor sensor never is", () => {
+		const at = (temps: { chip: string; label: string; celsius: number }[]) =>
+			conditions({ ...base, online: () => true, hub: { snapshot: () => null, latest: () => sample({ temps }) } });
+		expect(at([{ chip: "coretemp", label: "Package id 0", celsius: 84 }])).toEqual([]);
+		expect(at([{ chip: "nvme", label: "Composite", celsius: 95 }])).toEqual([]);
+		const [hot] = at([{ chip: "coretemp", label: "Package id 0", celsius: 91.4 }]);
+		expect(hot).toMatchObject({ rule: "host_temperature", target: "host:1", title: "web-1: processor at 91 °C", link: "https://ctl/hosts/1?tab=metrics" });
 	});
 
 	test("thresholds, health, restarts and crashes of deployed stacks", () => {
@@ -402,6 +421,66 @@ class FakeSocket implements Socket {
 	close() {}
 }
 
+describe("silences", () => {
+	const silence = (over: Partial<Silence>): Silence => ({
+		id: 1,
+		hostId: null,
+		rule: null,
+		target: null,
+		reason: "",
+		username: null,
+		startsAt: new Date(1000).toISOString(),
+		endsAt: new Date(5000).toISOString(),
+		createdAt: "",
+		...over,
+	});
+	const alert = { rule: "host_cpu" as RuleId, hostId: 3, target: "host:3" };
+
+	test("match by host, rule and target, each of which may be left open", () => {
+		expect(silenceFor([silence({})], alert, 2000)).not.toBeNull();
+		expect(silenceFor([silence({ hostId: 3 })], alert, 2000)).not.toBeNull();
+		expect(silenceFor([silence({ hostId: 4 })], alert, 2000)).toBeNull();
+		expect(silenceFor([silence({ hostId: 3 })], { ...alert, hostId: null }, 2000)).toBeNull();
+		expect(silenceFor([silence({ rule: "host_cpu" })], alert, 2000)).not.toBeNull();
+		expect(silenceFor([silence({ rule: "host_memory" })], alert, 2000)).toBeNull();
+		expect(silenceFor([silence({ rule: "host_cpu", target: "host:3" })], alert, 2000)).not.toBeNull();
+		expect(silenceFor([silence({ rule: "host_cpu", target: "host:9" })], alert, 2000)).toBeNull();
+	});
+
+	test("apply only between their start and end, and the longest one counts", () => {
+		expect(silenceFor([silence({})], alert, 999)).toBeNull();
+		expect(silenceFor([silence({})], alert, 1000)).not.toBeNull();
+		expect(silenceFor([silence({})], alert, 5000)).toBeNull();
+		const found = silenceFor([silence({ id: 1 }), silence({ id: 2, endsAt: new Date(9000).toISOString() }), silence({ id: 3, hostId: 4 })], alert, 2000);
+		expect(found!.id).toBe(2);
+	});
+
+	test("that ended are not listed, planned ones are", async () => {
+		await sql`DELETE FROM alert_silences`;
+		const now = Date.now();
+		await createSilence({
+			hostId: null,
+			rule: "host_cpu",
+			target: null,
+			reason: "over",
+			userId: null,
+			startsAt: new Date(now - 7200_000),
+			endsAt: new Date(now - 60_000),
+		});
+		await createSilence({
+			hostId: null,
+			rule: "host_cpu",
+			target: null,
+			reason: "later",
+			userId: null,
+			startsAt: new Date(now + 3600_000),
+			endsAt: new Date(now + 7200_000),
+		});
+		expect((await listSilences()).map((s) => s.reason)).toEqual(["later"]);
+		await sql`DELETE FROM alert_silences`;
+	});
+});
+
 test("a chart window joins a link's query", () => {
 	expect(windowLink("https://ctl/hosts/1/containers/abc", 100.4, 200.2)).toBe("https://ctl/hosts/1/containers/abc?from=100&to=201");
 	expect(windowLink("https://ctl/hosts/1?tab=metrics", 100, 200)).toBe("https://ctl/hosts/1?tab=metrics&from=100&to=200");
@@ -531,6 +610,102 @@ describe("the engine", () => {
 		const healthy = await storageAlerting.evaluate(t0 + 21 * 60_000);
 		expect(healthy.resolved.map((a) => a.rule)).toContain("raid_degraded");
 		storageHub.detach(host.id, ws);
+	});
+
+	test("a silenced alert is kept but not sent, and is sent when it outlasts the silence", async () => {
+		await sql`DELETE FROM alerts`;
+		await sql`DELETE FROM alert_silences`;
+		const { host, token } = await createHost("silenced-host");
+		await enrollHost(token, "silenced");
+		await sql`UPDATE hosts SET last_seen_at = ${timestamp(new Date())} WHERE id = ${host.id}`;
+		const quietHub = new Hub({ publish: () => {}, saveFacts: async () => {}, touch: async () => {}, metrics: () => {}, warn: () => {} });
+		const quiet = new Alerting(quietHub, "https://ctl", Date.now() - 3_600_000);
+		const ws = new FakeSocket();
+		quietHub.attach(host.id, ws);
+		const snap = (name: string, status: string): string =>
+			JSON.stringify({ type: "snapshot", snapshot: { containers: [container(name, { status })], images: [], volumes: [], networks: [], takenAt: 0 } });
+		const sentAbout = (title: string) =>
+			http.received.filter((r) => r.path === "/hook" && JSON.parse(r.body).alert?.title === title).map((r) => JSON.parse(r.body).event);
+		const t0 = Date.now();
+		await createSilence({
+			hostId: host.id,
+			rule: null,
+			target: null,
+			reason: "Upgrade",
+			userId: null,
+			startsAt: new Date(t0),
+			endsAt: new Date(t0 + 10 * 60_000),
+		});
+
+		quietHub.receive(host.id, ws, snap("api", "Up 5 minutes (unhealthy)"));
+		await quiet.evaluate(t0);
+		const during = await quiet.evaluate(t0 + 3 * 60_000);
+		const opened = during.opened.filter((a) => a.hostId === host.id);
+		expect(opened.map((a) => [a.title, a.notified])).toEqual([["silenced-host: api is unhealthy", false]]);
+		expect(sentAbout("silenced-host: api is unhealthy")).toEqual([]);
+		expect(firingCount((id) => id === host.id)).toBe(0);
+
+		const after = await quiet.evaluate(t0 + 11 * 60_000);
+		expect(after.opened.filter((a) => a.hostId === host.id)).toEqual([]);
+		expect(sentAbout("silenced-host: api is unhealthy")).toEqual(["alert.firing"]);
+		expect(firingCount((id) => id === host.id)).toBe(1);
+		expect((await firingAlerts()).find((a) => a.hostId === host.id)!.notified).toBe(true);
+		await quiet.evaluate(t0 + 12 * 60_000);
+		expect(sentAbout("silenced-host: api is unhealthy")).toEqual(["alert.firing"]);
+		quietHub.receive(host.id, ws, snap("api", "Up 9 minutes (healthy)"));
+		await quiet.evaluate(t0 + 13 * 60_000);
+		expect(sentAbout("silenced-host: api is unhealthy")).toEqual(["alert.firing", "alert.resolved"]);
+		quietHub.detach(host.id, ws);
+	});
+
+	test("an alert that clears within its silence is never sent, and neither is an event", async () => {
+		await sql`DELETE FROM alerts`;
+		await sql`DELETE FROM alert_silences`;
+		const { host, token } = await createHost("brief-host");
+		await enrollHost(token, "brief");
+		await sql`UPDATE hosts SET last_seen_at = ${timestamp(new Date())} WHERE id = ${host.id}`;
+		const quietHub = new Hub({ publish: () => {}, saveFacts: async () => {}, touch: async () => {}, metrics: () => {}, warn: () => {} });
+		const quiet = new Alerting(quietHub, "https://ctl", Date.now() - 3_600_000);
+		const ws = new FakeSocket();
+		quietHub.attach(host.id, ws);
+		const snap = (status: string): string =>
+			JSON.stringify({ type: "snapshot", snapshot: { containers: [container("job", { status })], images: [], volumes: [], networks: [], takenAt: 0 } });
+		const t0 = Date.now();
+		// Only this rule on this host is silenced, so the host's other alerts still go out.
+		await createSilence({
+			hostId: host.id,
+			rule: "container_unhealthy",
+			target: null,
+			reason: "",
+			userId: null,
+			startsAt: new Date(t0 - 1000),
+			endsAt: new Date(t0 + 30 * 60_000),
+		});
+		const before = http.received.length;
+		quietHub.receive(host.id, ws, snap("Up 5 minutes (unhealthy)"));
+		await quiet.evaluate(t0);
+		expect((await quiet.evaluate(t0 + 3 * 60_000)).opened.filter((a) => a.hostId === host.id)).toHaveLength(1);
+		quietHub.receive(host.id, ws, snap("Up 8 minutes (healthy)"));
+		expect((await quiet.evaluate(t0 + 5 * 60_000)).resolved.filter((a) => a.hostId === host.id)).toHaveLength(1);
+		expect(http.received.slice(before).filter((r) => r.body.includes("brief-host"))).toEqual([]);
+
+		await sql`DELETE FROM alert_silences`;
+		await createSilence({
+			hostId: host.id,
+			rule: null,
+			target: null,
+			reason: "",
+			userId: null,
+			startsAt: new Date(t0 - 1000),
+			endsAt: new Date(t0 + 30 * 60_000),
+		});
+		await saveRuleSetting("backup_failed", defaultSetting("backup_failed"));
+		await quiet.backupFinished({ stack: { id: 9, name: "shop", hostId: host.id }, backupId: 77, ok: false, error: "disk full" });
+		expect(http.received.slice(before).filter((r) => r.body.includes("brief-host"))).toEqual([]);
+		const kept = (await recentAlerts()).find((a) => a.target === "backup:77")!;
+		expect(kept).toMatchObject({ status: "event", notified: false });
+		quietHub.detach(host.id, ws);
+		await sql`DELETE FROM alert_silences`;
 	});
 
 	test("update offers are announced once", async () => {

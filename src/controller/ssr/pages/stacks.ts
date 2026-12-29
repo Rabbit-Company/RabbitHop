@@ -3,6 +3,7 @@ import { envChanges } from "../../../shared/compose.ts";
 import { diffLines, hunks } from "../../../shared/diff.ts";
 import type { ContainerSummary } from "../../../shared/protocol.ts";
 import type { Deploy, DeployStatus, Stack, StackVersion } from "../../db/stacks.ts";
+import type { DeployToken } from "../../db/tokens.ts";
 import { ago, dateTime } from "../format.ts";
 import { html, type SafeHtml } from "../html.ts";
 import { containerTable, groupByProject, type HostView } from "./hosts.ts";
@@ -364,6 +365,8 @@ export function stackPage(input: {
 	scheduledOnly?: boolean;
 	/** Set when the stack was transferred: where the new copy is. */
 	moved?: { stackId: number; hostName: string } | null;
+	/** For the Settings tab: the stack's deploy tokens, where pipelines call, and a token made a moment ago. */
+	deployTokens?: { tokens: DeployToken[]; endpoint: string; created?: string | null };
 }): SafeHtml {
 	const { view, stack, tab } = input;
 	const movedNotice = input.moved
@@ -387,7 +390,7 @@ export function stackPage(input: {
 	} else if (tab === "schedule") {
 		body = input.schedule ?? html``;
 	} else if (tab === "settings") {
-		body = settingsTab(stack, input.csrf);
+		body = settingsTab(stack, input.csrf, input.deployTokens);
 	} else {
 		body = input.editor ?? html``;
 	}
@@ -446,12 +449,90 @@ function historyTab(stack: Stack, versions: Omit<StackVersion, "compose" | "env"
 	</div>`;
 }
 
-function settingsTab(stack: Stack, csrf: string): SafeHtml {
+/** Tokens with which a pipeline redeploys this stack, the command to do it, and the one time a new token is shown. */
+function deployTokensPanel(stack: Stack, csrf: string, input: { tokens: DeployToken[]; endpoint: string; created?: string | null }): SafeHtml {
+	const base = `/hosts/${stack.hostId}/stacks/${stack.id}/tokens`;
+	return html`<section class="panel narrow stack" id="deploy-tokens">
+		<h2>Deploy from CI</h2>
+		<p class="muted">
+			A deploy token lets a pipeline pull the newest images and deploy this stack, right after it pushed them. The token can do nothing else, here or on any
+			other stack.
+		</p>
+		${
+			input.created
+				? html`<p role="status"><strong>Copy the token now.</strong> It is not shown again after you leave this page.</p>
+						<div class="command">
+							<pre class="mono wrap" id="deploy-token">${input.created}</pre>
+							<button class="button small" type="button" data-copy="deploy-token">Copy</button>
+						</div>`
+				: ""
+		}
+		<div class="command">
+			<pre class="mono wrap" id="deploy-command">curl -fsS -X POST -H "Authorization: Bearer ${input.created ?? "$DEPLOY_TOKEN"}" ${input.endpoint}</pre>
+			<button class="button small" type="button" data-copy="deploy-command">Copy</button>
+		</div>
+		<p class="muted small">
+			The answer names the deploy and a <code>statusUrl</code> to ask, with the same token, whether it ended as <code>ok</code> or <code>failed</code>. Add
+			<code>?pull=false</code> to deploy with the images the host already has.
+		</p>
+		${
+			input.tokens.length === 0
+				? html`<p class="empty-inline">No deploy token yet.</p>`
+				: html`<div class="table-wrap">
+						<table class="table">
+							<thead>
+								<tr>
+									<th>Token</th>
+									<th>Last used</th>
+									<th></th>
+								</tr>
+							</thead>
+							<tbody>
+								${input.tokens.map(
+									(t) =>
+										html`<tr>
+											<td>
+												<span class="strong">${t.name}</span>
+												<div class="muted small" title="${dateTime(t.createdAt)}">made ${ago(t.createdAt)}${t.username ? ` by ${t.username}` : ""}</div>
+											</td>
+											<td class="small">
+												${
+													t.lastUsedAt
+														? html`<span title="${dateTime(t.lastUsedAt)}">${ago(t.lastUsedAt)}</span
+																>${t.lastUsedIp ? html` <span class="muted">from ${t.lastUsedIp}</span>` : ""}`
+														: html`<span class="muted">never</span>`
+												}
+											</td>
+											<td class="right">
+												<form method="post" action="${base}/${t.id}/delete" class="inline">
+													<input type="hidden" name="_csrf" value="${csrf}" /><button class="button small danger" type="submit">Revoke</button>
+												</form>
+											</td>
+										</tr>`,
+								)}
+							</tbody>
+						</table>
+					</div>`
+		}
+		<form method="post" action="${base}" class="stack">
+			<input type="hidden" name="_csrf" value="${csrf}" />
+			<label
+				>Name
+				<input name="name" type="text" maxlength="64" placeholder="GitHub Actions" autocomplete="off" required />
+				<small>Where the token will be used, so you know which one to revoke later.</small></label
+			>
+			<div><button class="button" type="submit">Make a deploy token</button></div>
+		</form>
+	</section>`;
+}
+
+function settingsTab(stack: Stack, csrf: string, deployTokens?: { tokens: DeployToken[]; endpoint: string; created?: string | null }): SafeHtml {
 	return html`<section class="panel narrow stack">
 			<h2>Files on the host</h2>
 			<p class="path">${stack.directory ? `${stack.directory}/${stack.file}` : "Chosen by the agent on the first deploy."}</p>
 			${stack.adopted ? html`<p class="muted small">Adopted, so deploys write back to the folder it was started from.</p>` : ""}
 		</section>
+		${deployTokens ? deployTokensPanel(stack, csrf, deployTokens) : ""}
 		<section class="panel narrow stack">
 			<h2>Take down</h2>
 			<p class="muted">Stops and removes the containers and networks of this stack. Volumes and files stay, so a deploy brings it back.</p>

@@ -95,7 +95,9 @@ const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 export function sameOrigin(): AppMiddleware {
 	return async (ctx, next) => {
 		if (SAFE.has(ctx.req.method)) return next();
-		if (new URL(ctx.req.url).pathname.startsWith("/api/agent/")) return next();
+		// Agents and pipelines sign in with a secret of their own in every request, not with a cookie a page could ride on.
+		const path = new URL(ctx.req.url).pathname;
+		if (path.startsWith("/api/agent/") || path.startsWith("/api/v1/")) return next();
 		const origin = ctx.req.headers.get("Origin");
 		if (origin === null) {
 			const site = ctx.req.headers.get("Sec-Fetch-Site");

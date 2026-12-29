@@ -1,6 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
 import { setFiring } from "../src/controller/alerts/state.ts";
-import { getChannel, ruleSettings } from "../src/controller/db/alerts.ts";
+import { getChannel, listSilences, openAlert, ruleSettings } from "../src/controller/db/alerts.ts";
+import { sql } from "../src/controller/db/index.ts";
+import { createHost, enrollHost } from "../src/controller/db/hosts.ts";
 import { FakeHttp } from "./fake-receivers.ts";
 import { get, post, signIn, testApp } from "./helpers.ts";
 
@@ -52,4 +54,89 @@ test("channels are added, tested and removed through the forms, and rules are sa
 
 	await post(app, `/alerts/channels/${id}/delete`, { _csrf: user.csrf }, user.cookie);
 	expect(await getChannel(id)).toBeNull();
+});
+
+test("alerts are silenced and unsilenced through the forms, by operators for the hosts they see", async () => {
+	await sql`DELETE FROM alert_silences`;
+	await sql`DELETE FROM alerts`;
+	const { app } = testApp();
+	const admin = await signIn(app);
+	const mine = await createHost("quiet-1");
+	await enrollHost(mine.token, "quiet-1");
+	const other = await createHost("quiet-2");
+	await enrollHost(other.token, "quiet-2");
+	const alert = (await openAlert({
+		rule: "host_cpu",
+		target: `host:${mine.host.id}`,
+		hostId: mine.host.id,
+		severity: "warning",
+		title: "quiet-1: CPU at 97%",
+		detail: null,
+		link: null,
+	}))!;
+
+	const before = await (await get(app, "/alerts", admin.cookie)).text();
+	expect(before).toContain("Silence 1 h");
+	expect(before).toContain('<option value="">Every host</option>');
+
+	// One firing alert, for an hour.
+	expect((await post(app, "/alerts/silences", { _csrf: admin.csrf, alert: String(alert.id), minutes: "60" }, admin.cookie)).status).toBe(303);
+	let silences = await listSilences();
+	expect(silences).toHaveLength(1);
+	expect(silences[0]).toMatchObject({ hostId: mine.host.id, rule: "host_cpu", target: `host:${mine.host.id}`, username: admin.username });
+	expect(Date.parse(silences[0]!.endsAt) - Date.parse(silences[0]!.startsAt)).toBe(3_600_000);
+	const after = await (await get(app, "/alerts", admin.cookie)).text();
+	expect(after).toContain("silenced until");
+	expect(after).toContain("Host CPU high on quiet-1");
+	expect(after).not.toContain("Silence 1 h");
+	expect(await (await get(app, "/", admin.cookie)).text()).not.toContain("alerts firing");
+
+	// A whole host, planned for later, and the host page says so once it runs.
+	const soon = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 16);
+	await post(app, `/alerts/silences/${silences[0]!.id}/delete`, { _csrf: admin.csrf }, admin.cookie);
+	expect(await listSilences()).toEqual([]);
+	await post(
+		app,
+		"/alerts/silences",
+		{ _csrf: admin.csrf, host: String(mine.host.id), rule: "", minutes: "120", starts: soon, reason: "  Replacing   a disk " },
+		admin.cookie,
+	);
+	silences = await listSilences();
+	expect(silences[0]).toMatchObject({ hostId: mine.host.id, rule: null, target: null, reason: "Replacing a disk" });
+	expect(Date.parse(silences[0]!.startsAt)).toBeGreaterThan(Date.now() + 2 * 86_400_000);
+	expect(await (await get(app, "/alerts", admin.cookie)).text()).toContain("Every rule on quiet-1");
+	expect(await (await get(app, `/hosts/${mine.host.id}`, admin.cookie)).text()).not.toContain("alerts silenced until");
+	await post(app, "/alerts/silences", { _csrf: admin.csrf, host: String(mine.host.id), minutes: "15" }, admin.cookie);
+	expect(await (await get(app, `/hosts/${mine.host.id}`, admin.cookie)).text()).toContain("alerts silenced until");
+
+	const refused: Record<string, string>[] = [
+		{ minutes: "0" },
+		{ minutes: "60", host: "999999" },
+		{ minutes: "60", rule: "no_such_rule" },
+		{ minutes: "60", starts: "yesterday" },
+		{ minutes: "60", starts: "2001-01-01T10:00" },
+		{ minutes: "60", starts: "2099-01-01T10:00" },
+		{ minutes: "60", alert: "999999" },
+	];
+	for (const bad of refused) {
+		const res = await post(app, "/alerts/silences", { _csrf: admin.csrf, ...bad }, admin.cookie);
+		expect([400, 404]).toContain(res.status);
+	}
+
+	// An operator limited to one host silences that host only, and a viewer silences nothing.
+	const operator = await signIn(app, { role: "operator", hosts: [mine.host.id] });
+	const page = await (await get(app, "/alerts", operator.cookie)).text();
+	expect(page).not.toContain('<option value="">Every host</option>');
+	expect(page).not.toContain("quiet-2");
+	expect((await post(app, "/alerts/silences", { _csrf: operator.csrf, minutes: "60" }, operator.cookie)).status).toBe(400);
+	expect((await post(app, "/alerts/silences", { _csrf: operator.csrf, host: String(other.host.id), minutes: "60" }, operator.cookie)).status).toBe(400);
+	expect((await post(app, "/alerts/silences", { _csrf: operator.csrf, host: String(mine.host.id), minutes: "60" }, operator.cookie)).status).toBe(303);
+	await post(app, "/alerts/silences", { _csrf: admin.csrf, host: String(other.host.id), minutes: "60" }, admin.cookie);
+	const hidden = (await listSilences()).find((s) => s.hostId === other.host.id)!;
+	expect((await post(app, `/alerts/silences/${hidden.id}/delete`, { _csrf: operator.csrf }, operator.cookie)).status).toBe(404);
+	const viewer = await signIn(app, { role: "viewer" });
+	expect((await post(app, "/alerts/silences", { _csrf: viewer.csrf, host: String(mine.host.id), minutes: "60" }, viewer.cookie)).status).toBe(403);
+	expect((await post(app, `/alerts/silences/${hidden.id}/delete`, { _csrf: viewer.csrf }, viewer.cookie)).status).toBe(403);
+	await sql`DELETE FROM alert_silences`;
+	await sql`DELETE FROM alerts`;
 });

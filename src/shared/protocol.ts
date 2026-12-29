@@ -13,6 +13,8 @@ export interface HostFacts {
 	kernel: string;
 	arch: string;
 	cpus: number;
+	/** The processor as /proc/cpuinfo names it. Missing from older agents and on hosts that name none. */
+	cpuModel?: string;
 	memoryBytes: number;
 	runtime: Runtime;
 	runtimeVersion: string;
@@ -427,11 +429,23 @@ export interface Filesystem {
 	avail: number;
 }
 
+/** One temperature sensor of a host, as the kernel names it: the chip, such as "coretemp" or "k10temp", and the sensor on it. */
+export interface Temperature {
+	chip: string;
+	label: string;
+	celsius: number;
+}
+
 export interface HostMetrics {
 	cpu: number | null;
 	cpus: number;
 	mem: number;
 	memTotal: number;
+	/** Swap in use and its size, in bytes. A host without swap reports a size of 0. Missing from older agents. */
+	swap?: number;
+	swapTotal?: number;
+	/** Every temperature sensor the host offers, none on most virtual machines. Missing from older agents. */
+	temps?: Temperature[];
 	load1: number;
 	netRx: number | null;
 	netTx: number | null;

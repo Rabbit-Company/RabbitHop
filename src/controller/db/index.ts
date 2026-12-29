@@ -11,10 +11,10 @@ function sqliteFilename(url: string): string {
 	return url.replace(/^(sqlite|file):\/\//, "");
 }
 
-if (!isPostgres) {
-	const filename = sqliteFilename(config.database.url);
-	if (filename !== ":memory:") mkdirSync(dirname(filename), { recursive: true });
-}
+/** The file of a SQLite database, ":memory:" for one that lives in memory, and null on PostgreSQL. */
+export const sqliteFile: string | null = isPostgres ? null : sqliteFilename(config.database.url);
+
+if (sqliteFile !== null && sqliteFile !== ":memory:") mkdirSync(dirname(sqliteFile), { recursive: true });
 
 export const sql: SQL = isPostgres
 	? new SQL(config.database.url, { max: config.database.poolSize, prepare: config.database.prepare })

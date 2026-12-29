@@ -50,6 +50,7 @@ import { ApiError } from "../../lib/errors.ts";
 import { randomToken } from "../../lib/crypto.ts";
 import { STYLE_NONCE_HEADER } from "../../security.ts";
 import { seesAllHosts, seesHost, visible } from "../../permissions.ts";
+import { listSilences } from "../../db/alerts.ts";
 
 interface JoinFlash extends Flash {
 	joinToken?: string;
@@ -87,6 +88,20 @@ async function loadHost(ctx: AppContext): Promise<Host> {
 	const host = await getHost(intParam(ctx.params.id));
 	if (!host) throw notFound("This host does not exist.");
 	return host;
+}
+
+/** Until when every alert of a host is silenced right now, for the note under its status, or null. */
+async function hostSilencedUntil(hostId: number): Promise<string | null> {
+	const now = Date.now();
+	const whole = (await listSilences()).filter(
+		(s) => s.rule === null && s.target === null && (s.hostId === null || s.hostId === hostId) && Date.parse(s.startsAt) <= now,
+	);
+	return (
+		whole
+			.map((s) => s.endsAt)
+			.sort()
+			.at(-1) ?? null
+	);
 }
 
 function containerRef(ctx: AppContext): string {
@@ -218,8 +233,9 @@ export function hostRoutes(
 				crumbs: [{ label: "Datacenter", href: "/" }, { label: host.name }],
 				watch: [`host:${host.id}`, `metrics:${host.id}`, ...(tab === "system" ? [`system:${host.id}`] : [])],
 				hostId: host.id,
+				actions: auth.user.role === "viewer" ? undefined : html`<a class="button" href="/alerts?host=${host.id}#silences">Silence alerts</a>`,
 			},
-			hostPage(hostView(hub, host), tab, auth.session.csrf, {
+			hostPage({ ...hostView(hub, host), silencedUntil: await hostSilencedUntil(host.id) }, tab, auth.session.csrf, {
 				range: charts.range,
 				window: charts.window,
 				stacks: new Map(stacks.map((s) => [s.name, s.id])),

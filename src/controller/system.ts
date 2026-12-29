@@ -1,4 +1,6 @@
 import type { SystemReport } from "../shared/protocol.ts";
+import { REBOOT_SILENCE_MINUTES } from "./alerts/silences.ts";
+import { createSilence } from "./db/alerts.ts";
 import { audit } from "./db/audit.ts";
 import { getHost } from "./db/hosts.ts";
 import type { Hub } from "./hub.ts";
@@ -94,6 +96,17 @@ export class SystemUpdates {
 		try {
 			await this.hub.request(hostId, "system.reboot", {}, 30_000);
 			await audit({ userId: user.id, hostId, action: "system.reboot", ip: user.ip });
+			// The host is about to drop out on purpose. If it is not back in time, the alert still goes out.
+			const now = Date.now();
+			await createSilence({
+				hostId,
+				rule: "host_offline",
+				target: null,
+				reason: "Reboot started from RabbitHop",
+				userId: user.id,
+				startsAt: new Date(now),
+				endsAt: new Date(now + REBOOT_SILENCE_MINUTES * 60_000),
+			}).catch(() => {});
 		} catch (err) {
 			await audit({ userId: user.id, hostId, action: "system.reboot", ok: false, detail: (err as Error).message, ip: user.ip });
 			throw err;

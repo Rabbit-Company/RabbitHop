@@ -20,11 +20,12 @@ import { dot } from "../layout.ts";
 import type { ChartView, Range } from "../../db/metrics.ts";
 import { canSelfUpdate, isOlderVersion, VERSION } from "../../../shared/version.ts";
 import type { NetworkUnit } from "../../../shared/units.ts";
+import { cpuName } from "../../../shared/cpu.ts";
 import { changedFilesystems, filesystemSetting } from "../../db/filesystems.ts";
 import { managementProblem } from "../../disks.ts";
 import { fileSharingPanel } from "./shares.ts";
 import { diskManagementPanel, driveCarePanel, importCandidates, importPanel, memberRole, syncText } from "./disks.ts";
-import { chartsPanel, containerValues, engineDiskPanel, filesystemsPanel, hostValues, live } from "./metrics.ts";
+import { chartsPanel, containerValues, engineDiskPanel, filesystemsPanel, hostValues, live, liveSwap, liveTemperature } from "./metrics.ts";
 
 export interface HostView {
 	host: Host;
@@ -34,6 +35,8 @@ export interface HostView {
 	latest: MetricsSample | null;
 	disk: DiskUsage | null;
 	storage: StorageReport | null;
+	/** Until when every alert of this host is silenced, when it is. */
+	silencedUntil?: string | null;
 }
 
 /** The agent runs an older version than this controller, so it may lack features the controller offers. */
@@ -148,10 +151,24 @@ export function overviewPage(views: HostView[], updates = 0): SafeHtml {
 										<dd>${facts.runtime === "podman" ? "Podman" : "Docker"} ${facts.runtimeVersion}${facts.rootless ? " rootless" : ""}</dd>
 									</div>
 									${
+										facts.cpuModel
+											? html`<div>
+													<dt>Processor</dt>
+													<dd title="${facts.cpuModel}">${cpuName(facts.cpuModel)}</dd>
+												</div>`
+											: ""
+									}
+									${
 										v.online
 											? html`<div>
 														<dt>CPU</dt>
-														<dd>${live(v.host.id, "", "cpu", hostValues(v.latest?.host), { meter: true, detail: `of ${facts.cpus} CPU` })}</dd>
+														<dd>
+															${live(v.host.id, "", "cpu", hostValues(v.latest?.host), {
+																meter: true,
+																detail: `of ${facts.cpus} CPU`,
+																after: liveTemperature(v.host.id, v.latest?.host),
+															})}
+														</dd>
 													</div>
 													<div>
 														<dt>Memory</dt>
@@ -254,11 +271,20 @@ function tabs(hostId: number, current: HostTab): SafeHtml {
 	</nav>`;
 }
 
+/** Which processor the host has, under its CPU figures. The tooltip keeps the kernel's own wording, with the clock speed. */
+function processor(facts: HostFacts | null): SafeHtml {
+	if (!facts?.cpuModel) return html``;
+	return html`<span class="muted small" title="${facts.cpuModel}">${cpuName(facts.cpuModel)}</span>`;
+}
+
 function factsPanel(view: HostView): SafeHtml {
 	const facts = view.facts ?? view.host.facts;
 	const c = runningCount(view.snapshot);
 	return html`<section class="summary cols-4" aria-label="Summary">
-		<div class="summary-item"><span>Status</span>${hostStatus(view)}</div>
+		<div class="summary-item">
+			<span>Status</span>${hostStatus(view)}
+			${view.silencedUntil ? html`<a class="muted small" href="/alerts#silences">alerts silenced until ${dateTime(view.silencedUntil, false)}</a>` : ""}
+		</div>
 		<div class="summary-item"><span>Hostname</span><strong>${facts?.hostname ?? view.host.hostname ?? "unknown"}</strong></div>
 		<div class="summary-item">
 			<span>System</span><strong>${facts?.os ?? "unknown"}</strong>${facts ? html`<span class="muted small">kernel ${facts.kernel}, ${facts.arch}</span>` : ""}
@@ -273,15 +299,23 @@ function factsPanel(view: HostView): SafeHtml {
 			view.online
 				? html`<div class="summary-item summary-metric">
 							<span>CPU</span
-							><strong>${live(view.host.id, "", "cpu", hostValues(view.latest?.host), { meter: true, detail: facts ? `of ${facts.cpus} CPU` : "" })}</strong>
+							><strong
+								>${live(view.host.id, "", "cpu", hostValues(view.latest?.host), {
+									meter: true,
+									detail: facts ? `of ${facts.cpus} CPU` : "",
+									after: liveTemperature(view.host.id, view.latest?.host),
+								})}</strong
+							>${processor(facts)}
 						</div>
 						<div class="summary-item summary-metric">
 							<span>Memory</span
 							><strong
 								>${live(view.host.id, "", "mem", hostValues(view.latest?.host), { meter: true, detail: facts ? `of ${bytes(facts.memoryBytes)}` : "" })}</strong
-							>
+							>${liveSwap(view.host.id, view.latest?.host)}
 						</div>`
-				: html`<div class="summary-item"><span>Resources</span><strong>${facts ? `${facts.cpus} CPU, ${bytes(facts.memoryBytes)}` : "unknown"}</strong></div>
+				: html`<div class="summary-item">
+							<span>Resources</span><strong>${facts ? `${facts.cpus} CPU, ${bytes(facts.memoryBytes)}` : "unknown"}</strong>${processor(facts)}
+						</div>
 						<div class="summary-item"><span>Last seen</span><strong>${view.host.lastSeenAt ? ago(view.host.lastSeenAt) : "never"}</strong></div>`
 		}
 		<div class="summary-item"><span>Containers</span><strong>${view.online ? `${c.running} running of ${c.total}` : "unknown"}</strong></div>

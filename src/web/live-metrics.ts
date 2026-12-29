@@ -16,6 +16,9 @@ function values(sample: LiveSample, target: string): LiveValues | null {
 		netTx: v.netTx ?? null,
 		blkRead: v.blkRead ?? null,
 		blkWrite: v.blkWrite ?? null,
+		temp: target === "" ? (v.temp ?? null) : null,
+		swap: target === "" ? (v.swap ?? null) : null,
+		swapTotal: target === "" ? (v.swapTotal ?? null) : null,
 	};
 }
 

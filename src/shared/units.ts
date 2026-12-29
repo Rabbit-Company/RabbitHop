@@ -56,6 +56,11 @@ export function percent(value: number | null | undefined): string {
 	return `${value < 10 ? value.toFixed(1) : Math.round(value)}%`;
 }
 
+export function celsius(value: number | null | undefined): string {
+	if (typeof value !== "number" || !Number.isFinite(value)) return "no data";
+	return `${Math.round(value)} °C`;
+}
+
 /** CPU in cores as a share of the whole host, the way the host itself is shown. */
 export function cpuShare(cores: number | null | undefined, cpus: number | null | undefined): number | null {
 	if (typeof cores !== "number" || !Number.isFinite(cores) || !cpus) return null;

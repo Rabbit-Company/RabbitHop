@@ -1,5 +1,6 @@
 import { readdir, readFile, statfs } from "node:fs/promises";
-import type { ContainerMetrics, Filesystem, HostMetrics, MetricsSample } from "../shared/protocol.ts";
+import { isCpuChip } from "../shared/cpu.ts";
+import type { ContainerMetrics, Filesystem, HostMetrics, MetricsSample, Temperature } from "../shared/protocol.ts";
 
 /** Running totals read from the kernel. Rates are worked out between two readings. */
 export interface ContainerCounters {
@@ -19,6 +20,8 @@ export interface HostCounters {
 	cpus: number;
 	mem: number;
 	memTotal: number;
+	swap: number;
+	swapTotal: number;
 	load1: number;
 	netRx: number;
 	netTx: number;
@@ -186,6 +189,7 @@ export async function readHostCounters(roots: Roots): Promise<HostCounters | nul
 	}
 	const memTotal = mem.get("MemTotal") ?? 0;
 	const memAvailable = mem.get("MemAvailable") ?? mem.get("MemFree") ?? 0;
+	const swapTotal = mem.get("SwapTotal") ?? 0;
 	const net = netDev ? parseNetDev(netDev, true) : { rx: 0, tx: 0 };
 	const disks = new Set(blockDevices.filter((d) => !SKIP_DISK.test(d)));
 	let blkRead = 0;
@@ -202,12 +206,67 @@ export async function readHostCounters(roots: Roots): Promise<HostCounters | nul
 		cpus,
 		mem: Math.max(0, memTotal - memAvailable),
 		memTotal,
+		swap: Math.max(0, swapTotal - (mem.get("SwapFree") ?? 0)),
+		swapTotal,
 		load1: Number((loadavg ?? "0").split(" ")[0]) || 0,
 		netRx: net.rx,
 		netTx: net.tx,
 		blkRead,
 		blkWrite,
 	};
+}
+
+/** Most sensors one host reports, so a board with hundreds of them cannot grow every sample. */
+const MAX_SENSORS = 64;
+
+async function number(path: string): Promise<number | null> {
+	const raw = await text(path);
+	const value = raw === null ? Number.NaN : Number(raw.trim());
+	return Number.isFinite(value) ? value : null;
+}
+
+/** A reading in thousandths of a degree, or null for one no real sensor gives: a sensor that is not connected reads 0 or far below. */
+function degrees(milli: number | null): number | null {
+	if (milli === null) return null;
+	const celsius = Math.round(milli / 100) / 10;
+	return celsius > 0 && celsius < 150 ? celsius : null;
+}
+
+/**
+ * The processor's temperatures from the kernel's hardware monitoring, /sys/class/hwmon: one entry per sensor of each
+ * chip that measures it. Other chips are not read at all. Reading a drive's sensor (drivetemp) sends the drive a
+ * command, which keeps some hard drives from ever spinning down, and nothing else is shown anyway.
+ * Hosts whose processor has no hwmon chip, as many ARM boards, are read from /sys/class/thermal instead.
+ */
+export async function readTemperatures(roots: Roots): Promise<Temperature[]> {
+	const out: Temperature[] = [];
+	const hwmon = `${roots.sys}/class/hwmon`;
+	for (const dir of (await readdir(hwmon).catch(() => [] as string[])).sort()) {
+		const chip = (await text(`${hwmon}/${dir}/name`))?.trim();
+		if (!chip || !isCpuChip(chip)) continue;
+		const inputs = (await readdir(`${hwmon}/${dir}`).catch(() => [] as string[]))
+			.map((file) => /^temp(\d+)_input$/.exec(file)?.[1])
+			.filter((n): n is string => n !== undefined)
+			.sort((a, b) => Number(a) - Number(b));
+		for (const n of inputs) {
+			if (out.length >= MAX_SENSORS) return out;
+			const celsius = degrees(await number(`${hwmon}/${dir}/temp${n}_input`));
+			if (celsius === null) continue;
+			const label = (await text(`${hwmon}/${dir}/temp${n}_label`))?.trim() || `temp${n}`;
+			out.push({ chip: chip.slice(0, 64), label: label.slice(0, 64), celsius });
+		}
+	}
+	if (out.length > 0) return out;
+	const thermal = `${roots.sys}/class/thermal`;
+	for (const dir of (await readdir(thermal).catch(() => [] as string[])).filter((d) => /^thermal_zone\d+$/.test(d)).sort()) {
+		if (out.length >= MAX_SENSORS) break;
+		const type = (await text(`${thermal}/${dir}/type`))?.trim();
+		if (!type || !isCpuChip(type)) continue;
+		const celsius = degrees(await number(`${thermal}/${dir}/temp`));
+		if (celsius === null) continue;
+		out.push({ chip: type.slice(0, 64), label: dir, celsius });
+	}
+	return out;
 }
 
 const REAL_FS = new Set(["ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "bcachefs", "jfs", "reiserfs", "nfs", "nfs4", "cifs", "smb3", "fuseblk"]);
@@ -267,7 +326,14 @@ export class RateTracker {
 	private host: { at: number; counters: HostCounters } | null = null;
 	private containers = new Map<string, { at: number; counters: ContainerCounters }>();
 
-	sample(at: number, interval: number, host: HostCounters | null, filesystems: Filesystem[], readings: ContainerReading[]): MetricsSample {
+	sample(
+		at: number,
+		interval: number,
+		host: HostCounters | null,
+		filesystems: Filesystem[],
+		readings: ContainerReading[],
+		temps: Temperature[] = [],
+	): MetricsSample {
 		let hostMetrics: HostMetrics | null = null;
 		if (host) {
 			const prev = this.host;
@@ -278,6 +344,9 @@ export class RateTracker {
 				cpus: host.cpus,
 				mem: host.mem,
 				memTotal: host.memTotal,
+				swap: host.swap,
+				swapTotal: host.swapTotal,
+				temps,
 				load1: host.load1,
 				netRx: rate(host.netRx, prev?.counters.netRx, seconds),
 				netTx: rate(host.netTx, prev?.counters.netTx, seconds),

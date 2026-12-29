@@ -57,6 +57,8 @@ const RULES: [Method, RegExp, Rule][] = [
 	["POST", new RegExp(`^${STACK}/backups/\\d+/(delete|restore|verify|transfer)$`), { level: "operate" }],
 	["POST", new RegExp(`^${HOST}/system/check$`), { level: "operate" }],
 	["POST", /^\/updates\/check$/, { level: "operate" }],
+	// Quiet for a while is part of running a host, such as during planned work. The rules and channels stay with admins.
+	["POST", /^\/alerts\/silences(\/\d+\/delete)?$/, { level: "operate" }],
 	["GET", new RegExp(`^${HOST}/stacks/new$`), { level: "operate" }],
 	["GET", new RegExp(`^${STACK}/(remove|transfer)$`), { level: "operate" }],
 	["GET", new RegExp(`^${STACK}/backups/\\d+/(restore|transfer)$`), { level: "operate" }],
@@ -76,6 +78,8 @@ const RULES: [Method, RegExp, Rule][] = [
 	["GET", new RegExp(`^${HOST}/system/(reboot|upgrade)$`), { level: "admin" }],
 	["GET", /^\/(audit|registries|accounts(\/.*)?)$/, { level: "admin" }],
 	["GET", /^\/backups\/destinations\/(\d+|new)$/, { level: "admin" }],
+	// The controller's own backup holds every secret there is.
+	["GET", /^\/backups\/controller$/, { level: "admin" }],
 	["GET", /^\/alerts\/channels\/(\d+|new)$/, { level: "admin" }],
 	["GET", /^\/ups\/\d+\/edit$/, { level: "admin" }],
 	// Endpoints hold addresses and sign in secrets. Boards are for everyone, building them is for admins.
@@ -95,8 +99,8 @@ export function requiredRule(method: string, path: string): Rule {
 	return { level: m === "GET" ? "view" : "admin" };
 }
 
-/** Pages anyone may open, and endpoints with their own checks: sign in, invites, the agent's, and the live socket. */
-const PUBLIC = /^\/(health|favicon\.svg|assets\/.*|login(\/2fa)?|logout|setup|invite\/[^/]+|install\.sh|downloads\/[^/]+|api\/agent\/.*|ws)$/;
+/** Pages anyone may open, and endpoints with their own checks: sign in, invites, the agent's, the deploy tokens' and the live socket. */
+const PUBLIC = /^\/(health|favicon\.svg|assets\/.*|login(\/2fa)?|logout|setup|invite\/[^/]+|install\.sh|downloads\/[^/]+|api\/agent\/.*|api\/v1\/.*|ws)$/;
 
 export function isPublic(path: string): boolean {
 	return PUBLIC.test(path);
@@ -193,6 +197,7 @@ export async function mayWatch(access: Access, topic: string): Promise<boolean> 
 	// These topics only say something changed. Each account fetches again the part it may see.
 	if (topic === "hosts" || topic === "alerts" || topic === "activity" || topic === "network" || topic === "openmetrics") return true;
 	if (topic === "metrics") return access.allHosts;
+	if (topic === "controllerbackup") return access.allHosts && access.role === "admin";
 	const host = HOST_TOPIC.exec(topic);
 	if (host) return canSeeHost(access, Number(host[2]));
 	const job = JOB_TOPIC.exec(topic);

@@ -33,8 +33,10 @@ const LEVELS = `
 	GET /alerts/channels/new admin
 	GET /api/agent/relay/:session/:seq/:part public
 	GET /api/agent/ws public
+	GET /api/v1/deploys/:did public
 	GET /audit admin
 	GET /backups view
+	GET /backups/controller admin
 	GET /backups/destinations/:did admin
 	GET /backups/destinations/new admin
 	GET /downloads/:file public
@@ -137,8 +139,14 @@ const LEVELS = `
 	POST /alerts/channels/:cid/delete admin
 	POST /alerts/channels/:cid/test admin
 	POST /alerts/rules admin
+	POST /alerts/silences operate
+	POST /alerts/silences/:sid/delete operate
 	POST /api/agent/enroll public
 	POST /api/agent/relay/:session/:seq/:part public
+	POST /api/v1/deploy public
+	POST /backups/controller admin
+	POST /backups/controller/:bid/delete admin
+	POST /backups/controller/key admin
 	POST /backups/destinations admin
 	POST /backups/destinations/:did admin
 	POST /backups/destinations/:did/delete admin
@@ -197,6 +205,8 @@ const LEVELS = `
 	POST /hosts/:id/stacks/:sid/remove operate
 	POST /hosts/:id/stacks/:sid/save operate
 	POST /hosts/:id/stacks/:sid/schedule operate
+	POST /hosts/:id/stacks/:sid/tokens admin
+	POST /hosts/:id/stacks/:sid/tokens/:tid/delete admin
 	POST /hosts/:id/stacks/:sid/transfer operate
 	POST /hosts/:id/stacks/:sid/updates operate
 	POST /hosts/:id/stacks/:sid/updates/check operate

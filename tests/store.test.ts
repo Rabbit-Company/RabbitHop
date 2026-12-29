@@ -2,7 +2,18 @@ import { describe, expect, test } from "bun:test";
 import type { MetricsSample } from "../src/shared/protocol.ts";
 import { sql } from "../src/controller/db/index.ts";
 import { createHost } from "../src/controller/db/hosts.ts";
-import { chartView, FS_TARGET, HOST_TARGET, MetricsStore, readSeries, readWindow, rowsFromSample, WINDOW_POINTS } from "../src/controller/db/metrics.ts";
+import {
+	chartView,
+	FS_TARGET,
+	HOST_TARGET,
+	MetricsStore,
+	readSeries,
+	readWindow,
+	rowsFromSample,
+	SWAP_TARGET,
+	TEMP_TARGET,
+	WINDOW_POINTS,
+} from "../src/controller/db/metrics.ts";
 
 function sample(t: number, cpu: number, mem = 100): MetricsSample {
 	return {
@@ -40,6 +51,40 @@ describe("metrics store", () => {
 		expect(rows.map((r) => r.target)).toEqual([HOST_TARGET, `${FS_TARGET}/`, `${FS_TARGET}/media/usb`, "web"]);
 		expect(rows[1]).toMatchObject({ mem: 400, mem_max: 400, mem_limit: 900, cpu: null });
 		expect(rowsFromSample(1, withFs, (mount) => mount !== "/media/usb").map((r) => r.target)).toEqual([HOST_TARGET, `${FS_TARGET}/`, "web"]);
+	});
+
+	test("the processor temperature and swap get rows of their own, only on hosts that have them", () => {
+		const s = sample(BASE, 1);
+		Object.assign(s.host!, { swap: 0, swapTotal: 0, temps: [{ chip: "nvme", label: "Composite", celsius: 40 }] });
+		expect(rowsFromSample(1, s).map((r) => r.target)).toEqual([HOST_TARGET, "web"]);
+		Object.assign(s.host!, { swap: 300, swapTotal: 2000, temps: [{ chip: "k10temp", label: "Tctl", celsius: 55.5 }] });
+		const rows = rowsFromSample(1, s);
+		expect(rows.map((r) => r.target)).toEqual([HOST_TARGET, TEMP_TARGET, SWAP_TARGET, "web"]);
+		expect(rows[1]).toMatchObject({ mem: 55.5, mem_max: 55.5, mem_limit: null, cpu: null });
+		expect(rows[2]).toMatchObject({ mem: 300, mem_limit: 2000 });
+	});
+
+	test("the host series carries temperature and swap in the same buckets, a container's does not", async () => {
+		const { host } = await createHost("metrics-temp");
+		const store = new MetricsStore();
+		for (let i = 0; i < 12; i++) {
+			const s = sample(BASE + i * 10, 1);
+			Object.assign(s.host!, { swap: 100 + i, swapTotal: 4000, temps: [{ chip: "coretemp", label: "Package id 0", celsius: 50 + i }] });
+			store.add(host.id, [s]);
+		}
+		await store.flush();
+		const series = await readSeries(host.id, HOST_TARGET, "1h", BASE + 120);
+		const at = series.t.indexOf(BASE + 30);
+		expect(series.temp![at]).toBe(53);
+		expect(series.swap![at]).toBe(103);
+		expect(series.swapTotal![at]).toBe(4000);
+		expect(series.temp).toHaveLength(series.t.length);
+		expect(series.temp![series.t.indexOf(BASE + 120)]).toBeNull();
+		expect((await readSeries(host.id, "web", "1h", BASE + 120)).temp).toBeUndefined();
+		await store.rollup(BASE + 200);
+		const day = await readSeries(host.id, HOST_TARGET, "24h", BASE + 200);
+		expect(day.temp!.find((v) => v !== null)).toBe(55.5);
+		expect(day.tempMax!.find((v) => v !== null)).toBe(61);
 	});
 
 	test("the host series carries each filesystem in the same buckets", async () => {

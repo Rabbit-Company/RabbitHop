@@ -20,6 +20,11 @@ import { Hub } from "./hub.ts";
 import { ApiError } from "./lib/errors.ts";
 import { logger } from "./lib/logger.ts";
 import { agentRoutes } from "./routes/api/agent.ts";
+import { deployApiRoutes } from "./routes/api/deploy.ts";
+import { runCommand } from "./cli.ts";
+import { ControllerBackups } from "./controller-backups.ts";
+import { interruptRunningControllerBackups } from "./db/controller-backups.ts";
+import { controllerBackupRoutes } from "./routes/web/controller-backups.ts";
 import { accountRoutes, setupToken } from "./routes/web/account.ts";
 import { accountsRoutes } from "./routes/web/accounts.ts";
 import { needsSetup } from "./routes/web/common.ts";
@@ -30,8 +35,7 @@ import { RegistryClient } from "./registry.ts";
 import { registryCredentials } from "./db/updates.ts";
 import { Updates } from "./updates.ts";
 import { Backups } from "./backups.ts";
-import { Alerting } from "./alerts/engine.ts";
-import { setFiring } from "./alerts/state.ts";
+import { Alerting, refreshFiring } from "./alerts/engine.ts";
 import { alertRoutes } from "./routes/web/alerts.ts";
 import { FirewallManager } from "./firewall.ts";
 import { SystemUpdates } from "./system.ts";
@@ -43,7 +47,7 @@ import { upsRoutes } from "./routes/web/ups.ts";
 import { fileRoutes } from "./routes/web/files.ts";
 import { ShareOperations } from "./shares.ts";
 import { firewallRoutes } from "./routes/web/firewall.ts";
-import { firingAlerts, pruneAlerts } from "./db/alerts.ts";
+import { pruneAlerts } from "./db/alerts.ts";
 import { listAllStacks } from "./db/stacks.ts";
 import { backupRoutes } from "./routes/web/backups.ts";
 import { interruptRunningBackups } from "./db/backups.ts";
@@ -61,7 +65,7 @@ import { OpenMetricsStore } from "./db/openmetrics.ts";
 import { openmetricsRoutes } from "./routes/web/openmetrics.ts";
 import { ReleaseCheck } from "./release.ts";
 import { displayScope } from "./display.ts";
-import { permissions } from "./permissions.ts";
+import { permissions, normalPath } from "./permissions.ts";
 import { loadFilesystemSettings } from "./db/filesystems.ts";
 import { REFRESH_MS, refreshTrends } from "./forecasts.ts";
 import { settingsRoutes } from "./routes/web/settings.ts";
@@ -165,8 +169,11 @@ export function createApp(
 	shareBackups: ShareBackups = new ShareBackups(hub),
 	network: NetworkChecks = new NetworkChecks(hub, (topic, data) => hub.publish(topic, data)),
 	openMetrics: OpenMetrics = new OpenMetrics(hub, new OpenMetricsStore(config.metrics), (topic, data) => hub.publish(topic, data)),
+	controllerBackups: ControllerBackups = new ControllerBackups((topic, data) => hub.publish(topic, data)),
 ): Web<AppState> {
 	firewall.onReverted = (hostId, detail) => void alerting.firewallReverted(hostId, detail).catch(() => {});
+	controllerBackups.onFinished = (run) =>
+		void alerting.controllerBackupFinished(run).catch((err: Error) => logger.warn(`Alert for a controller backup failed: ${err.message}`));
 	connectAlerts(alerting, deployments, backups, updates, shareBackups);
 	const app = new Web<AppState>();
 	app.use(displayScope());
@@ -198,6 +205,8 @@ export function createApp(
 	const reads = (ctx: { req: Request }) => ctx.req.method === "GET" || ctx.req.method === "HEAD";
 	app.use(bodyLimit<AppState>({ maxSize: "64kb", skip: (ctx) => reads(ctx) || isUpload(ctx) || isSeriesPick(ctx) }));
 	app.use(bodyLimit<AppState>({ maxSize: "2mb", skip: (ctx) => reads(ctx) || !isSeriesPick(ctx) }));
+	/** The path a limit goes by: the one the router matches, so another spelling of an address, such as /%61pi/v1, does not slip past its limit. */
+	const routed = (ctx: { req: Request }) => normalPath(new URL(ctx.req.url).pathname) ?? "";
 	const posts = (windowMs: number, max: number) =>
 		rateLimit<AppState>({
 			windowMs,
@@ -214,22 +223,25 @@ export function createApp(
 	app.use("/api/agent/enroll", posts(600_000, 30));
 	/** An invite link is long and random. The limit keeps a shared link from being hammered with codes. */
 	const invitePosts = posts(600_000, 20);
-	app.use((ctx, next) => (/^\/invite\//.test(new URL(ctx.req.url).pathname) ? invitePosts(ctx, next) : next()));
+	app.use((ctx, next) => (/^\/invite\//.test(routed(ctx)) ? invitePosts(ctx, next) : next()));
 	/** Disk changes take an authenticator code, so guessing is slowed down like at sign in. */
 	const diskPosts = posts(600_000, 20);
-	app.use((ctx, next) => (/^\/hosts\/\d+\/disks\//.test(new URL(ctx.req.url).pathname) ? diskPosts(ctx, next) : next()));
+	app.use((ctx, next) => (/^\/hosts\/\d+\/disks\//.test(routed(ctx)) ? diskPosts(ctx, next) : next()));
 	/** Turning file sharing on takes a code too. Shares change often, so the limit is wider. */
 	const sharePosts = posts(600_000, 60);
 	/** Uploading or deleting files one by one adds up quickly, so the file browser has a wider limit of its own. */
 	const filePosts = posts(600_000, 1000);
 	app.use((ctx, next) => {
-		const path = new URL(ctx.req.url).pathname;
+		const path = routed(ctx);
 		if (/^\/hosts\/\d+\/shares\/\d+\/files\//.test(path)) return filePosts(ctx, next);
 		return /^\/hosts\/\d+\/shares(\/|$)/.test(path) ? sharePosts(ctx, next) : next();
 	});
+	/** A deploy token is long and random. The limit keeps a leaked one, or a broken pipeline, from restarting a stack in a loop. */
+	const apiPosts = posts(600_000, 120);
+	app.use((ctx, next) => (/^\/api\/v1\//.test(routed(ctx)) ? apiPosts(ctx, next) : next()));
 	/** Adding a UPS connects to the address given, so it is not a way to probe the network quickly. */
 	const upsPosts = posts(600_000, 30);
-	app.use((ctx, next) => (/^\/(ups(\/|$)|hosts\/\d+\/power$)/.test(new URL(ctx.req.url).pathname) ? upsPosts(ctx, next) : next()));
+	app.use((ctx, next) => (/^\/(ups(\/|$)|hosts\/\d+\/power$)/.test(routed(ctx)) ? upsPosts(ctx, next) : next()));
 
 	app.get("/health", () => Response.json({ ok: true, version: VERSION, agents: hub.onlineCount() }, { headers: { "Cache-Control": NO_STORE } }));
 	app.get("/favicon.svg", () => new Response(FAVICON, { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } }));
@@ -238,11 +250,13 @@ export function createApp(
 	}
 
 	agentRoutes(app, hub, backups.relay);
+	deployApiRoutes(app, hub, deployments);
 	accountRoutes(app);
 	accountsRoutes(app, hub);
 	settingsRoutes(app, hub);
 	stackRoutes(app, hub, deployments, updates, backups, scheduledRuns);
 	backupRoutes(app, hub, backups);
+	controllerBackupRoutes(app, hub, controllerBackups);
 	alertRoutes(app, hub, alerting);
 	firewallRoutes(app, hub, firewall);
 	updateRoutes(app, hub, updates);
@@ -270,10 +284,16 @@ export function createApp(
 }
 
 if (import.meta.main) {
+	// Anything on the command line is a job to do and leave, such as putting a backup back. The controller starts without.
+	if (process.argv.length > 2) process.exit(await runCommand(process.argv.slice(2)));
 	await connect();
 	await migrate();
 	await loadFilesystemSettings();
-	const interrupted = (await interruptRunningDeploys()) + (await interruptRunningBackups()) + (await interruptRunningShareBackups());
+	const interrupted =
+		(await interruptRunningDeploys()) +
+		(await interruptRunningBackups()) +
+		(await interruptRunningShareBackups()) +
+		(await interruptRunningControllerBackups());
 	if (interrupted > 0) logger.warn(`Marked ${interrupted} job(s) as interrupted, the controller stopped while they ran`);
 	let server: { publish(topic: string, data: string): unknown } | null = null;
 	const store = createStore();
@@ -284,11 +304,13 @@ if (import.meta.main) {
 	const backups = new Backups(hub, deployments);
 	const alerting = new Alerting(hub, config.server.domain);
 	const scheduledRuns = new ScheduledRuns(hub, deployments);
-	setFiring((await firingAlerts()).map((a) => a.hostId));
+	await refreshFiring();
 	const upsWatcher = new UpsWatcher(hub);
 	const shareBackups = new ShareBackups(hub);
 	const metricStore = new OpenMetricsStore(config.metrics);
 	const openMetrics = new OpenMetrics(hub, metricStore, (topic, data) => hub.publish(topic, data));
+	const controllerBackups = new ControllerBackups((topic, data) => hub.publish(topic, data));
+	await controllerBackups.cleanUp();
 	const app = createApp(
 		hub,
 		deployments,
@@ -304,6 +326,7 @@ if (import.meta.main) {
 		shareBackups,
 		undefined,
 		openMetrics,
+		controllerBackups,
 	);
 	server = await app.listen({
 		port: config.server.port,
@@ -350,6 +373,7 @@ if (import.meta.main) {
 		setInterval(() => void openMetrics.reload().catch(failed("Reloading metric endpoints")), 60_000),
 		setInterval(() => void backups.tick().catch(failed("Scheduled backups")), 60_000),
 		setInterval(() => void shareBackups.tick().catch(failed("Scheduled share backups")), 60_000),
+		setInterval(() => void controllerBackups.tick().catch(failed("The scheduled controller backup")), 60_000),
 		setInterval(() => void alerting.evaluate().catch(failed("Alert check")), 30_000),
 		setInterval(() => void pruneAlerts().catch(failed("Alert cleanup")), 86_400_000),
 		setInterval(() => {

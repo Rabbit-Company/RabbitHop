@@ -35,8 +35,11 @@ export interface PlanRow {
 export function overviewPage(input: {
 	destinations: (Destination & { where: string; usage: { plans: number; backups: number } })[];
 	rows: PlanRow[];
+	/** The card about the controller's own backup, for admins. */
+	controller?: SafeHtml;
 }): SafeHtml {
-	return html`<section class="group">
+	return html`${input.controller ?? ""}
+		<section class="group">
 			<div class="section-head">
 				<h2 class="group-title">Destinations <span class="muted">${input.destinations.length}</span></h2>
 				<a class="button primary" href="/backups/destinations/new">Add destination</a>

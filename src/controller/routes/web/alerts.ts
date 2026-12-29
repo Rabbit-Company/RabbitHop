@@ -1,15 +1,21 @@
 import type { Web } from "@rabbit-company/web";
 import { channelValues, deliver, parseChannel } from "../../alerts/channels.ts";
-import type { Alerting } from "../../alerts/engine.ts";
-import { RULES, type RuleSetting } from "../../alerts/rules.ts";
+import { refreshFiring, type Alerting } from "../../alerts/engine.ts";
+import { isRuleId, RULE, RULES, thresholdRange, type RuleSetting } from "../../alerts/rules.ts";
+import { MAX_SILENCE_MINUTES } from "../../alerts/silences.ts";
 import { checkCsrf, clientIp, field, formData, page, redirect, type Auth } from "../../auth.ts";
 import { audit } from "../../db/audit.ts";
 import {
 	createChannel,
+	createSilence,
 	deleteChannel,
+	deleteSilence,
 	firingAlerts,
+	getAlert,
 	getChannel,
+	getSilence,
 	listChannels,
+	listSilences,
 	recentAlerts,
 	recordDelivery,
 	ruleSettings,
@@ -17,13 +23,16 @@ import {
 	updateChannel,
 } from "../../db/alerts.ts";
 import type { Hub } from "../../hub.ts";
-import { notFound } from "../../lib/errors.ts";
+import { listHosts } from "../../db/hosts.ts";
+import { badRequest, notFound } from "../../lib/errors.ts";
+import { zonedTime } from "../../../shared/output-time.ts";
+import { cleanText } from "../../../shared/validate.ts";
 import type { SafeHtml } from "../../ssr/html.ts";
 import { shell, type Crumb, type Flash } from "../../ssr/layout.ts";
 import { alertsPage, channelForm, channelPage } from "../../ssr/pages/alerts.ts";
 import type { AppState } from "../../types.ts";
 import { flash, intParam, popFlash, requireAuth, treeHosts } from "./common.ts";
-import { seesAlert } from "../../permissions.ts";
+import { seesAlert, seesAllHosts, seesHost, visible } from "../../permissions.ts";
 
 const ALERTS: Crumb = { label: "Alerts", href: "/alerts" };
 
@@ -36,14 +45,81 @@ export function alertRoutes(app: Web<AppState>, hub: Hub, alerting: Alerting): v
 	app.get("/alerts", async (ctx) => {
 		const auth = await requireAuth(ctx);
 		if (auth instanceof Response) return auth;
+		const asked = Number(new URL(ctx.req.url).searchParams.get("host"));
+		const hosts = visible(await listHosts(), (h) => h.id).map((h) => ({ id: h.id, name: h.name }));
 		const content = alertsPage({
 			firing: (await firingAlerts()).filter((a) => seesAlert(a.hostId)),
 			recent: (await recentAlerts()).filter((a) => seesAlert(a.hostId)),
+			silences: (await listSilences()).filter((s) => seesAlert(s.hostId)),
+			hosts,
+			everyHost: seesAllHosts(),
+			silenceHost: hosts.some((h) => h.id === asked) ? asked : null,
 			channels: await listChannels(),
 			settings: await ruleSettings(),
 			csrf: auth.session.csrf,
 		});
 		return render(auth, { title: "Alerts", crumbs: [{ label: "Datacenter", href: "/" }, { label: "Alerts" }], watch: ["alerts"] }, content);
+	});
+
+	/** A change of silences shows at once: in the header count and on every open Alerts page. */
+	const silencesChanged = async () => {
+		await refreshFiring();
+		hub.publish("alerts", JSON.stringify({ type: "changed", topic: "alerts" }));
+	};
+
+	/**
+	 * Silences alerts for a while: one firing alert when `alert` names it, else a host, a rule, or both, each of which
+	 * may be left open to mean every one. An account limited to some hosts has to name one of them.
+	 */
+	app.post("/alerts/silences", async (ctx) => {
+		const auth = await requireAuth(ctx);
+		if (auth instanceof Response) return auth;
+		const form = await formData(ctx);
+		checkCsrf(auth, form);
+		const minutes = Number(field(form, "minutes") || 60);
+		if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_SILENCE_MINUTES) throw badRequest("Choose how long the silence lasts.");
+		let hostId: number | null = null;
+		let rule: string | null = null;
+		let target: string | null = null;
+		const alertId = field(form, "alert");
+		if (alertId) {
+			const alert = /^\d{1,15}$/.test(alertId) ? await getAlert(Number(alertId)) : null;
+			if (!alert || alert.status !== "firing" || !seesAlert(alert.hostId)) throw notFound("This alert is not firing any more.");
+			({ hostId, rule, target } = alert);
+		} else {
+			const host = field(form, "host");
+			if (host) {
+				hostId = /^[1-9]\d{0,15}$/.test(host) ? Number(host) : NaN;
+				if (!Number.isSafeInteger(hostId) || !seesHost(hostId) || !(await listHosts()).some((h) => h.id === hostId)) throw badRequest("Choose a host.");
+			} else if (!seesAllHosts()) throw badRequest("Choose a host.");
+			rule = field(form, "rule") || null;
+			if (rule !== null && !isRuleId(rule)) throw badRequest("Choose a rule.");
+		}
+		const startsText = field(form, "starts");
+		const startsAt = startsText ? zonedTime(startsText, auth.user.prefs.timeZone ?? undefined) : new Date();
+		if (!startsAt) throw badRequest("The start is not a date and time.");
+		if (startsAt.getTime() > Date.now() + 366 * 86_400_000) throw badRequest("The start is more than a year away.");
+		const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
+		if (endsAt.getTime() <= Date.now()) throw badRequest("This silence would be over already.");
+		await createSilence({ hostId, rule: rule as never, target, reason: cleanText(field(form, "reason")), userId: auth.user.id, startsAt, endsAt });
+		const what = [rule ? RULE[rule as keyof typeof RULE].label : "every rule", target ?? ""].filter(Boolean).join(" ");
+		await audit({ userId: auth.user.id, hostId, action: "alerts.silence", target: what, detail: `${minutes} minutes`, ip: clientIp(ctx) });
+		await silencesChanged();
+		flash(auth, { kind: "ok", text: startsAt.getTime() > Date.now() ? "Planned the silence." : "Silenced. Alerts still show on this page." });
+		return redirect("/alerts");
+	});
+
+	app.post("/alerts/silences/:sid/delete", async (ctx) => {
+		const auth = await requireAuth(ctx);
+		if (auth instanceof Response) return auth;
+		checkCsrf(auth, await formData(ctx));
+		const silence = await getSilence(intParam(ctx.params.sid));
+		if (!silence || !seesAlert(silence.hostId)) throw notFound("This silence does not exist.");
+		await deleteSilence(silence.id);
+		await audit({ userId: auth.user.id, hostId: silence.hostId, action: "alerts.silence.remove", target: silence.rule ?? "every rule", ip: clientIp(ctx) });
+		await silencesChanged();
+		flash(auth, { kind: "ok", text: "Removed the silence." });
+		return redirect("/alerts");
 	});
 
 	app.post("/alerts/rules", async (ctx) => {
@@ -64,7 +140,7 @@ export function alertRoutes(app: Web<AppState>, hub: Hub, alerting: Alerting): v
 				.filter((id) => channelIds.has(id));
 			const setting: RuleSetting = {
 				enabled: field(form, `enabled:${r.id}`) === "1",
-				threshold: r.threshold === null ? null : number("threshold", 1, r.unit === "days" ? 90 : 100, r.threshold),
+				threshold: r.threshold === null ? null : number("threshold", 1, thresholdRange(r).max, r.threshold),
 				minutes: r.minutes === null ? null : number("minutes", 0, 1440, r.minutes),
 				channels: picked.length === channelIds.size ? null : picked,
 			};

@@ -1,15 +1,28 @@
 import type { SelfTestState } from "../../shared/protocol.ts";
 import type { UpsStatus } from "../ups.ts";
-import { bytes, cpuShare, percent } from "../../shared/units.ts";
+import { bytes, celsius, cpuShare, percent } from "../../shared/units.ts";
+import { cpuTemperature } from "../../shared/cpu.ts";
 import { ALERT_SPAN_HOURS, forecast, trendOf, untilFull, type Trend } from "../forecasts.ts";
 import { raisesAlerts } from "../db/filesystems.ts";
-import { enabledChannels, firingAlerts, openAlert, recordDelivery, recordEvent, resolveAlert, ruleSettings, type Alert } from "../db/alerts.ts";
+import {
+	enabledChannels,
+	firingAlerts,
+	listSilences,
+	markNotified,
+	openAlert,
+	recordDelivery,
+	recordEvent,
+	resolveAlert,
+	ruleSettings,
+	type Alert,
+} from "../db/alerts.ts";
 import { listHosts, type Host } from "../db/hosts.ts";
 import { listAllStacks } from "../db/stacks.ts";
 import type { Hub } from "../hub.ts";
 import { logger } from "../lib/logger.ts";
 import { deliver, type Notice } from "./channels.ts";
 import { defaultSetting, RULE, type RuleId, type RuleSetting, type Severity } from "./rules.ts";
+import { silenceFor } from "./silences.ts";
 import { setFiring } from "./state.ts";
 
 export interface Condition {
@@ -38,7 +51,15 @@ const STORAGE_RULES = new Set<RuleId>([
 ]);
 const STORAGE_FRESH_MS = 20 * 60_000;
 /** Rules whose link opens the charts, and for a container its logs, zoomed to when the trouble started and fired. */
-const WINDOWED_RULES = new Set<RuleId>(["host_cpu", "host_memory", "container_memory", "container_unhealthy", "container_restarting", "container_failed"]);
+const WINDOWED_RULES = new Set<RuleId>([
+	"host_cpu",
+	"host_memory",
+	"host_temperature",
+	"container_memory",
+	"container_unhealthy",
+	"container_restarting",
+	"container_failed",
+]);
 /** Time shown before the condition started and after the alert fired. */
 const WINDOW_MARGIN_S = 5 * 60;
 
@@ -269,6 +290,16 @@ export function conditions(input: {
 					detail: null,
 					link: input.link(`/hosts/${host.id}?tab=metrics`),
 				});
+			const temp = cpuTemperature(h.temps);
+			if (on("host_temperature") && temp !== null && temp >= threshold("host_temperature"))
+				out.push({
+					rule: "host_temperature",
+					target: `host:${host.id}`,
+					hostId: host.id,
+					title: `${host.name}: processor at ${celsius(temp)}`,
+					detail: cpu === null ? null : `CPU at ${percent(cpu)}.`,
+					link: input.link(`/hosts/${host.id}?tab=metrics`),
+				});
 			if (on("disk_full") || on("disk_filling")) {
 				for (const fs of h.filesystems) {
 					if (input.filesystemAlerts && !input.filesystemAlerts(host.id, fs.mount)) continue;
@@ -327,6 +358,12 @@ export function conditions(input: {
 		}
 	}
 	return out;
+}
+
+/** Sets the count in every page header: the alerts firing now, without the ones a silence keeps quiet. */
+export async function refreshFiring(now = Date.now()): Promise<void> {
+	const silences = await listSilences(new Date(now));
+	setFiring((await firingAlerts()).filter((a) => silenceFor(silences, a, now) === null).map((a) => a.hostId));
 }
 
 export class Alerting {
@@ -393,6 +430,7 @@ export class Alerting {
 			}
 			for (const key of this.since.keys()) if (!seen.has(key)) this.since.delete(key);
 
+			const silences = await listSilences(new Date(now));
 			const opened: Alert[] = [];
 			const resolved: Alert[] = [];
 			const firing = await firingAlerts();
@@ -409,6 +447,7 @@ export class Alerting {
 					title: c.title,
 					detail: c.detail,
 					link,
+					notified: silenceFor(silences, c, now) === null,
 				});
 				if (alert) opened.push(alert);
 			}
@@ -428,11 +467,18 @@ export class Alerting {
 				resolved.push({ ...a, status: "resolved", resolvedAt: new Date(now).toISOString() });
 			}
 			const hostName = new Map(hosts.map((h) => [h.id, h.name]));
-			for (const a of opened) await this.notify(a, "firing", settings, hostName.get(a.hostId ?? -1) ?? null);
-			for (const a of resolved) await this.notify(a, "resolved", settings, hostName.get(a.hostId ?? -1) ?? null);
 			const gone = new Set(resolved.map((a) => a.id));
-			setFiring([...firing.filter((a) => !gone.has(a.id)), ...opened].map((a) => a.hostId));
-			if (opened.length + resolved.length > 0) this.hub.publish("alerts", JSON.stringify({ type: "changed", topic: "alerts" }));
+			const still = firing.filter((a) => !gone.has(a.id));
+			// An alert that opened under a silence and outlasted it is sent now. One that cleared in time is never sent.
+			const overdue = still.filter((a) => !a.notified && silenceFor(silences, a, now) === null);
+			for (const a of overdue) {
+				await markNotified(a.id);
+				a.notified = true;
+			}
+			for (const a of [...opened.filter((a) => a.notified), ...overdue]) await this.notify(a, "firing", settings, hostName.get(a.hostId ?? -1) ?? null);
+			for (const a of resolved) if (a.notified) await this.notify(a, "resolved", settings, hostName.get(a.hostId ?? -1) ?? null);
+			setFiring([...still, ...opened].filter((a) => silenceFor(silences, a, now) === null).map((a) => a.hostId));
+			if (opened.length + resolved.length + overdue.length > 0) this.hub.publish("alerts", JSON.stringify({ type: "changed", topic: "alerts" }));
 			return { opened, resolved };
 		} finally {
 			this.running = false;
@@ -492,6 +538,17 @@ export class Alerting {
 		});
 	}
 
+	async controllerBackupFinished(run: { backupId: number; ok: boolean; error: string | null }): Promise<void> {
+		if (run.ok) return;
+		await this.event("backup_failed", {
+			target: `controllerbackup:${run.backupId}`,
+			hostId: null,
+			title: "Backup of the controller failed",
+			detail: run.error,
+			link: this.link("/backups/controller"),
+		});
+	}
+
 	/** One notice per new version a service is offered, never twice for the same one. */
 	async updatesChecked(
 		offers: { stack: { id: number; name: string; hostId: number }; service: string; current: string; tag: string; level: string }[],
@@ -547,13 +604,24 @@ export class Alerting {
 	): Promise<Alert | null> {
 		const settings = await ruleSettings();
 		if (settings.get(rule)?.enabled === false) return null;
+		const quiet = silenceFor(await listSilences(), { rule, hostId: input.hostId, target: input.target }) !== null;
 		const alert = await recordEvent(
-			{ rule, target: input.target, hostId: input.hostId, severity: RULE[rule].severity, title: input.title, detail: input.detail, link: input.link },
+			{
+				rule,
+				target: input.target,
+				hostId: input.hostId,
+				severity: RULE[rule].severity,
+				title: input.title,
+				detail: input.detail,
+				link: input.link,
+				notified: !quiet,
+			},
 			once,
 		);
 		if (!alert) return null;
 		const host = input.hostId ? ((await listHosts()).find((h) => h.id === input.hostId)?.name ?? null) : null;
-		await this.notify(alert, "event", settings, host);
+		// An event under a silence is kept on the Alerts page and sent nowhere.
+		if (!quiet) await this.notify(alert, "event", settings, host);
 		this.hub.publish("alerts", JSON.stringify({ type: "changed", topic: "alerts" }));
 		return alert;
 	}

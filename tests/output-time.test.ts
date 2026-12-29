@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { LiveJobs } from "../src/controller/jobs.ts";
-import { outputTime } from "../src/shared/output-time.ts";
+import { outputTime, zonedTime } from "../src/shared/output-time.ts";
 import { dockerTime, LogTimeFormatter } from "../src/web/log-time.ts";
 
 const at = new Date("2026-11-16T13:43:20.534Z");
@@ -10,6 +10,15 @@ test("times read 2026-11-16 14:43:20 in the chosen time zone", () => {
 	expect(outputTime(at, { timeZone: "UTC" })).toBe("2026-11-16 13:43:20");
 	expect(outputTime(new Date("2026-01-02T00:00:05.007Z"), { timeZone: "UTC" })).toBe("2026-01-02 00:00:05");
 	expect(outputTime(at, { timeZone: "Not/AZone" })).toMatch(/^2026-11-16 \d{2}:43:20$/);
+});
+
+test("a wall clock time is read in its time zone, in winter and in summer", () => {
+	expect(zonedTime("2026-11-16T14:43", "Europe/Ljubljana")!.toISOString()).toBe("2026-11-16T13:43:00.000Z");
+	expect(zonedTime("2026-07-01T14:43:20", "Europe/Ljubljana")!.toISOString()).toBe("2026-07-01T12:43:20.000Z");
+	expect(zonedTime("2026-07-01 09:00", "America/New_York")!.toISOString()).toBe("2026-07-01T13:00:00.000Z");
+	expect(zonedTime("2026-01-02T00:00", "UTC")!.toISOString()).toBe("2026-01-02T00:00:00.000Z");
+	expect(zonedTime("2026-03-29T02:30", "Europe/Ljubljana")!.toISOString()).toBe("2026-03-29T01:30:00.000Z");
+	for (const bad of ["", "tomorrow", "2026-13-01T10:00", "2026-01-01T25:00", "2026-01-01"]) expect(zonedTime(bad, "UTC")).toBeNull();
 });
 
 test("a 12 hour clock adds AM or PM, and seconds can be left out", () => {

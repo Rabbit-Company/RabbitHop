@@ -7,6 +7,7 @@ import {
 	readCgroupCounters,
 	readFilesystems,
 	readHostCounters,
+	readTemperatures,
 	SampleBuffer,
 } from "../src/agent/metrics.ts";
 import { FakeProc } from "./fake-proc.ts";
@@ -56,6 +57,65 @@ describe("reading the kernel", () => {
 		});
 	});
 
+	test("swap is what is in use of its size, and none on a host without swap", async () => {
+		fake.host({ busy: 0, idle: 0, memTotalKb: 1000, memAvailableKb: 250, rx: 0, tx: 0, readSectors: 0, writeSectors: 0 });
+		expect(await readHostCounters(roots)).toMatchObject({ swap: 0, swapTotal: 0 });
+		fake.write("proc/meminfo", "MemTotal: 1000 kB\nMemAvailable: 250 kB\nSwapTotal: 4000 kB\nSwapFree: 2500 kB\n");
+		expect(await readHostCounters(roots)).toMatchObject({ swap: 1500 * 1024, swapTotal: 4000 * 1024 });
+	});
+
+	test("temperatures come from the hwmon sensors of the processor, with the name of the chip and the label", async () => {
+		expect(await readTemperatures(roots)).toEqual([]);
+		fake.write("sys/class/hwmon/hwmon0/name", "nvme\n");
+		fake.write("sys/class/hwmon/hwmon0/temp1_input", "38850\n");
+		fake.write("sys/class/hwmon/hwmon0/temp1_label", "Composite\n");
+		fake.write("sys/class/hwmon/hwmon1/name", "coretemp\n");
+		fake.write("sys/class/hwmon/hwmon1/temp1_input", "61000\n");
+		fake.write("sys/class/hwmon/hwmon1/temp1_label", "Package id 0\n");
+		fake.write("sys/class/hwmon/hwmon1/temp10_input", "58000\n");
+		fake.write("sys/class/hwmon/hwmon1/temp2_input", "57500\n");
+		fake.write("sys/class/hwmon/hwmon1/temp2_label", "Core 0\n");
+		fake.write("sys/class/hwmon/hwmon1/temp3_input", "0\n");
+		fake.write("sys/class/hwmon/hwmon1/temp4_input", "-273150\n");
+		fake.write("sys/class/hwmon/hwmon1/temp1_max", "100000\n");
+		fake.write("sys/class/hwmon/hwmon2/temp1_input", "40000\n");
+		expect(await readTemperatures(roots)).toEqual([
+			{ chip: "coretemp", label: "Package id 0", celsius: 61 },
+			{ chip: "coretemp", label: "Core 0", celsius: 57.5 },
+			{ chip: "coretemp", label: "temp10", celsius: 58 },
+		]);
+	});
+
+	test("a host whose hwmon holds only other chips reads the processor from its thermal zones", async () => {
+		const board = new FakeProc();
+		try {
+			// A drive's sensor answers by asking the drive, which would keep it from spinning down. It is not what is shown either.
+			board.write("sys/class/hwmon/hwmon0/name", "drivetemp\n");
+			board.write("sys/class/hwmon/hwmon0/temp1_input", "34000\n");
+			board.write("sys/class/hwmon/hwmon1/name", "nvme\n");
+			board.write("sys/class/hwmon/hwmon1/temp1_input", "38850\n");
+			board.write("sys/class/thermal/thermal_zone0/type", "acpitz\n");
+			board.write("sys/class/thermal/thermal_zone0/temp", "27800\n");
+			board.write("sys/class/thermal/thermal_zone1/type", "cpu-thermal\n");
+			board.write("sys/class/thermal/thermal_zone1/temp", "71000\n");
+			expect(await readTemperatures({ proc: board.proc, sys: board.sys })).toEqual([{ chip: "cpu-thermal", label: "thermal_zone1", celsius: 71 }]);
+		} finally {
+			board.cleanup();
+		}
+	});
+
+	test("thermal zones are read where a board has no hwmon sensors", async () => {
+		const board = new FakeProc();
+		try {
+			board.write("sys/class/thermal/thermal_zone0/type", "cpu-thermal\n");
+			board.write("sys/class/thermal/thermal_zone0/temp", "47312\n");
+			board.write("sys/class/thermal/cooling_device0/type", "fan\n");
+			expect(await readTemperatures({ proc: board.proc, sys: board.sys })).toEqual([{ chip: "cpu-thermal", label: "thermal_zone0", celsius: 47.3 }]);
+		} finally {
+			board.cleanup();
+		}
+	});
+
 	test("filesystems are real, once per device, keep a separate engine partition and skip backup shares", async () => {
 		const fs = await readFilesystems(roots, async () => ({ blocks: 100, bsize: 4096, bfree: 40, bavail: 30 }));
 		expect(fs.map((f) => f.mount)).toEqual(["/", "/mnt/backup disk", "/var/lib/containers/storage", "/var/lib/docker"]);
@@ -94,6 +154,8 @@ describe("rates", () => {
 		cpus: 4,
 		mem: 1,
 		memTotal: 8000,
+		swap: 0,
+		swapTotal: 0,
 		load1: 0,
 		netRx: rx,
 		netTx: 0,
@@ -107,7 +169,15 @@ describe("rates", () => {
 		expect(first.host?.cpu).toBeNull();
 		expect(first.containers[0]!.cpu).toBeNull();
 		expect(first.containers[0]!.memLimit).toBe(8000);
-		const second = tracker.sample(10_000, 10, host(50, 100, 5000), [], [{ id: "a", name: "web", counters: counters(15_000_000, 1000) }]);
+		const second = tracker.sample(
+			10_000,
+			10,
+			{ ...host(50, 100, 5000), swap: 20, swapTotal: 80 },
+			[],
+			[{ id: "a", name: "web", counters: counters(15_000_000, 1000) }],
+			[{ chip: "k10temp", label: "Tctl", celsius: 52.5 }],
+		);
+		expect(second.host).toMatchObject({ swap: 20, swapTotal: 80, temps: [{ chip: "k10temp", label: "Tctl", celsius: 52.5 }] });
 		expect(second.t).toBe(10);
 		expect(second.host?.cpu).toBe(2);
 		expect(second.host?.netRx).toBe(500);

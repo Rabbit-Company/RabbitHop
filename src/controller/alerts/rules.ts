@@ -4,6 +4,7 @@ export type RuleId =
 	| "host_offline"
 	| "host_cpu"
 	| "host_memory"
+	| "host_temperature"
 	| "disk_full"
 	| "disk_filling"
 	| "raid_degraded"
@@ -36,10 +37,10 @@ export interface RuleDefinition {
 	label: string;
 	help: string;
 	severity: Severity;
-	/** Percent, or days for a rule whose unit says so, when the rule has one. */
+	/** Percent, or days or °C for a rule whose unit says so, when the rule has one. */
 	threshold: number | null;
 	/** What the threshold counts. Percent unless set. */
-	unit?: "days";
+	unit?: "days" | "celsius";
 	/** How long the condition must hold, null for rules that fire on an event. */
 	minutes: number | null;
 	/** Off until turned on, for rules most hosts would trip all the time. */
@@ -50,6 +51,15 @@ export const RULES: RuleDefinition[] = [
 	{ id: "host_offline", label: "Host offline", help: "The agent has not been connected for this long.", severity: "critical", threshold: null, minutes: 2 },
 	{ id: "host_cpu", label: "Host CPU high", help: "Share of all cores in use.", severity: "warning", threshold: 90, minutes: 10 },
 	{ id: "host_memory", label: "Host memory high", help: "Memory in use, without the page cache.", severity: "warning", threshold: 90, minutes: 10 },
+	{
+		id: "host_temperature",
+		label: "Host running hot",
+		help: "Processor temperature from the host's own sensors. Hosts without one, such as most virtual machines, never trip it.",
+		severity: "warning",
+		threshold: 85,
+		unit: "celsius",
+		minutes: 10,
+	},
 	{ id: "disk_full", label: "Filesystem almost full", help: "Space used on any filesystem of a host.", severity: "warning", threshold: 90, minutes: 0 },
 	{
 		id: "disk_filling",
@@ -147,7 +157,7 @@ export const RULES: RuleDefinition[] = [
 	{
 		id: "backup_failed",
 		label: "Backup failed",
-		help: "Scheduled and manual backups of stacks and shares.",
+		help: "Scheduled and manual backups of stacks, shares and the controller itself.",
 		severity: "critical",
 		threshold: null,
 		minutes: null,
@@ -230,6 +240,13 @@ RULES.push(
 		minutes: 5,
 	},
 );
+
+/** The largest threshold a rule takes, and what it counts. */
+export function thresholdRange(rule: RuleDefinition): { max: number; unit: string } {
+	if (rule.unit === "days") return { max: 90, unit: "days" };
+	if (rule.unit === "celsius") return { max: 120, unit: "°C" };
+	return { max: 100, unit: "%" };
+}
 
 export const RULE = Object.fromEntries(RULES.map((r) => [r.id, r])) as Record<RuleId, RuleDefinition>;
 

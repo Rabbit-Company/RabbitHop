@@ -1,4 +1,4 @@
-import { cpuShare, bytes, networkRate, percent, rate } from "../shared/units.ts";
+import { cpuShare, bytes, celsius, networkRate, percent, rate } from "../shared/units.ts";
 import { networkUnit } from "./prefs.ts";
 import { formatTime, lastValue, LineChart, type ChartData, type TimeWindow } from "./chart.ts";
 
@@ -18,6 +18,10 @@ interface Series {
 	cpus: number | null;
 	/** Only for the host. */
 	filesystems?: FilesystemSeries[];
+	/** Only for the host: the processor temperature in °C, the swap in use and its size. */
+	temp?: (number | null)[];
+	swap?: (number | null)[];
+	swapTotal?: (number | null)[];
 }
 
 export interface FilesystemSeries {
@@ -40,6 +44,9 @@ export interface View {
 	netTx: (number | null)[];
 	blkRead: (number | null)[];
 	blkWrite: (number | null)[];
+	temp: (number | null)[];
+	swap: (number | null)[];
+	swapTotal: (number | null)[];
 	fs: FilesystemSeries[];
 }
 
@@ -65,12 +72,18 @@ export interface ChartWindowDetail {
 const LIVE_RANGE = "1h";
 const LIVE_SPAN = 3600;
 const VALUES = ["cpu", "mem", "memLimit", "netRx", "netTx", "blkRead", "blkWrite"] as const;
+/** Values only a host has. A container's history, and a host's from before its agent reported them, comes without. */
+const HOST_VALUES = ["temp", "swap", "swapTotal"] as const;
 /** Filesystems the disk chart draws a line for, one fixed color each. The table lists every one. */
 export const DISK_LINES = 6;
 /** How long a zoom or pan has to rest before the finer data for it is fetched. */
 const DETAIL_DELAY = 300;
 
-type Bucketed = Pick<Series, "t" | "step" | (typeof VALUES)[number]> & { from?: number; to?: number; filesystems?: FilesystemSeries[] };
+type Bucketed = Pick<Series, "t" | "step" | (typeof VALUES)[number] | (typeof HOST_VALUES)[number]> & {
+	from?: number;
+	to?: number;
+	filesystems?: FilesystemSeries[];
+};
 
 /** Merges the range with the finer buckets of a zoomed window. Range buckets that overlap the window are left out. */
 export function mergeView(base: Bucketed, detail: Bucketed | null): View {
@@ -78,7 +91,23 @@ export function mergeView(base: Bucketed, detail: Bucketed | null): View {
 	const to = base.to ?? (base.t[base.t.length - 1] ?? 0) + base.step;
 	const mounts = [...new Set([...(base.filesystems ?? []), ...(detail?.filesystems ?? [])].map((f) => f.mount))].sort((a, b) => a.localeCompare(b));
 	const fs = mounts.map((mount) => ({ mount, used: [] as (number | null)[], size: [] as (number | null)[] }));
-	const view: View = { t: [], w: [], from, to, cpu: [], mem: [], memLimit: [], netRx: [], netTx: [], blkRead: [], blkWrite: [], fs };
+	const view: View = {
+		t: [],
+		w: [],
+		from,
+		to,
+		cpu: [],
+		mem: [],
+		memLimit: [],
+		netRx: [],
+		netTx: [],
+		blkRead: [],
+		blkWrite: [],
+		temp: [],
+		swap: [],
+		swapTotal: [],
+		fs,
+	};
 	const lookup = (source: Bucketed) => new Map((source.filesystems ?? []).map((f) => [f.mount, f]));
 	const baseFs = lookup(base);
 	const detailFs = detail ? lookup(detail) : baseFs;
@@ -86,6 +115,7 @@ export function mergeView(base: Bucketed, detail: Bucketed | null): View {
 		view.t.push(source.t[i]!);
 		view.w.push(source.step);
 		for (const key of VALUES) view[key].push(source[key][i] ?? null);
+		for (const key of HOST_VALUES) view[key].push(source[key]?.[i] ?? null);
 		const found = source === base ? baseFs : detailFs;
 		for (const f of fs) {
 			const from = found.get(f.mount);
@@ -277,6 +307,8 @@ class ChartsPanel {
 		const memLimit = lastValue(v.memLimit);
 		const network = networkUnit();
 		const shared = { t: v.t, w: v.w, from: v.from, to: v.to };
+		const hasSwap = v.swap.some((s) => s !== null);
+		const swapTotal = lastValue(v.swapTotal);
 		return {
 			cpu: {
 				...shared,
@@ -289,10 +321,24 @@ class ChartsPanel {
 			mem: {
 				...shared,
 				kind: "bytes",
-				max: isHost && memLimit ? memLimit : undefined,
+				max: isHost && memLimit ? Math.max(memLimit, hasSwap ? (swapTotal ?? 0) : 0) : undefined,
 				label: "Memory used",
 				format: (value) => (value === null ? "no data" : bytes(value)),
-				series: [{ label: "Used", slot: 1, values: v.mem }],
+				series: hasSwap
+					? [
+							{ label: "Memory", slot: 1, values: v.mem },
+							{ label: "Swap", slot: 2, values: v.swap },
+						]
+					: [{ label: "Used", slot: 1, values: v.mem }],
+			},
+			temp: {
+				...shared,
+				kind: "number",
+				// Processors throttle around 100 °C, so that is a scale readings can be judged against.
+				max: 100,
+				label: "Processor temperature in °C",
+				format: celsius,
+				series: [{ label: "Processor", slot: 1, values: v.temp }],
 			},
 			net: {
 				...shared,
@@ -338,6 +384,7 @@ class ChartsPanel {
 			const figure = this.root.querySelector<HTMLElement>(`[data-chart="${key}"]`)!;
 			const note = figure.querySelector<HTMLElement>("[data-chart-note]")!;
 			const empty = spec.series.every((s) => s.values.every((v) => v === null));
+			if (figure.hasAttribute("data-chart-optional")) figure.hidden = empty;
 			note.textContent = empty ? "" : noteFor(key, spec, lastValue(this.view.memLimit), this.view.fs.length);
 			legend(figure, spec, () => this.draw());
 			if (empty) {
@@ -371,11 +418,18 @@ class ChartsPanel {
 			blkRead: v.blkRead ?? null,
 			blkWrite: v.blkWrite ?? null,
 		};
+		const extra = {
+			temp: this.target === "" ? (v.temp ?? null) : null,
+			swap: this.target === "" ? (v.swap ?? null) : null,
+			swapTotal: this.target === "" ? (v.swapTotal ?? null) : null,
+		};
+		for (const k of HOST_VALUES) d[k] ??= d.t.map(() => null);
 		/** Only filesystems already in the history get the new value. One whose history was turned off is not drawn. */
 		const live = new Map((this.target === "" ? (sample.filesystems ?? []) : []).map((f) => [f.mount, f]));
 		const fs = d.filesystems ?? [];
 		if (bucket === last) {
 			for (const k of VALUES) d[k][d[k].length - 1] = row[k];
+			for (const k of HOST_VALUES) d[k]![d[k]!.length - 1] = extra[k];
 			for (const f of fs) {
 				const now = live.get(f.mount);
 				if (!now) continue;
@@ -386,6 +440,7 @@ class ChartsPanel {
 			for (let b = last + d.step; b <= bucket; b += d.step) {
 				d.t.push(b);
 				for (const k of VALUES) d[k].push(b === bucket ? row[k] : null);
+				for (const k of HOST_VALUES) d[k]!.push(b === bucket ? extra[k] : null);
 				for (const f of fs) {
 					const now = b === bucket ? live.get(f.mount) : undefined;
 					f.used.push(now?.used ?? null);
@@ -395,6 +450,7 @@ class ChartsPanel {
 			while (d.t.length > 0 && d.t[0]! < bucket - LIVE_SPAN + d.step) {
 				d.t.shift();
 				for (const k of VALUES) d[k].shift();
+				for (const k of HOST_VALUES) d[k]!.shift();
 				for (const f of fs) {
 					f.used.shift();
 					f.size.shift();
@@ -418,7 +474,10 @@ class ChartsPanel {
 		table.className = "table";
 		const head = table.createTHead().insertRow();
 		const disks = d.fs.map((f) => `Disk ${f.mount}`);
-		for (const title of ["Time", "CPU", "Memory", "Received", "Sent", "Read", "Written", ...disks]) {
+		const hasTemp = d.temp.some((v) => v !== null);
+		const hasSwap = d.swap.some((v) => v !== null);
+		const extras = [...(hasSwap ? ["Swap"] : []), ...(hasTemp ? ["Temperature"] : [])];
+		for (const title of ["Time", "CPU", "Memory", "Received", "Sent", "Read", "Written", ...extras, ...disks]) {
 			const th = document.createElement("th");
 			th.textContent = title;
 			if (title !== "Time") th.className = "right";
@@ -430,7 +489,9 @@ class ChartsPanel {
 			if (this.window && (t + d.w[i]! <= this.window.min || t >= this.window.max)) continue;
 			const cells = [cpuShare(d.cpu[i], cpus), d.mem[i], d.netRx[i], d.netTx[i], d.blkRead[i], d.blkWrite[i]];
 			const used = d.fs.map((f) => share(f.used[i] ?? null, f.size[i] ?? null));
-			if ([...cells, ...used].every((c) => c === null || c === undefined)) continue;
+			const swap = hasSwap ? (d.swap[i] ?? null) : null;
+			const temp = hasTemp ? (d.temp[i] ?? null) : null;
+			if ([...cells, swap, temp, ...used].every((c) => c === null || c === undefined)) continue;
 			const row = body.insertRow();
 			const time = row.insertCell();
 			time.textContent = formatTime(t, d.w[i]);
@@ -442,6 +503,8 @@ class ChartsPanel {
 				networkRate(cells[3], network),
 				rate(cells[4]),
 				rate(cells[5]),
+				...(hasSwap ? [swap === null ? "no data" : bytes(swap)] : []),
+				...(hasTemp ? [celsius(temp)] : []),
 				...used.map((u) => percent(u)),
 			];
 			for (const text of texts) {
@@ -484,6 +547,10 @@ function noteFor(key: string, spec: ChartData, memLimit: number | null, filesyst
 	if (key === "cpu") {
 		const values = spec.series[0]!.values.filter((v): v is number => v !== null);
 		return `now ${percent(lastValue(spec.series[0]!.values))}, peak ${percent(Math.max(...values))}`;
+	}
+	if (key === "temp") {
+		const values = spec.series[0]!.values.filter((v): v is number => v !== null);
+		return `now ${celsius(lastValue(spec.series[0]!.values))}, peak ${celsius(Math.max(...values))}`;
 	}
 	if (key === "mem") {
 		const now = lastValue(spec.series[0]!.values);

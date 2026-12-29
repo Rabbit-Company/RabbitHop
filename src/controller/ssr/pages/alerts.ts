@@ -1,6 +1,7 @@
 import { CHANNEL_KINDS } from "../../alerts/channels.ts";
-import { RULES, type RuleId, type RuleSetting, type Severity } from "../../alerts/rules.ts";
-import type { Alert, Channel } from "../../db/alerts.ts";
+import { RULE, RULES, thresholdRange, type RuleId, type RuleSetting, type Severity } from "../../alerts/rules.ts";
+import { SILENCE_DURATIONS, silenceFor } from "../../alerts/silences.ts";
+import type { Alert, Channel, Silence } from "../../db/alerts.ts";
 import { ago, dateTime } from "../format.ts";
 import { html, type SafeHtml } from "../html.ts";
 
@@ -11,16 +12,131 @@ export function severityBadge(severity: Severity): SafeHtml {
 
 const KIND_LABEL = Object.fromEntries(CHANNEL_KINDS.map(([k, l]) => [k, l]));
 
-function alertRow(a: Alert, showEnd: boolean): SafeHtml {
+/** For a firing alert: until when it is silenced, or the button that silences it alone for an hour. */
+function silenceControl(a: Alert, silences: Silence[], csrf: string): SafeHtml {
+	const silence = silenceFor(silences, a);
+	if (silence) return html`<span class="chip" title="${silence.reason}">silenced until ${dateTime(silence.endsAt, false)}</span>`;
+	return html`<form method="post" action="/alerts/silences" class="inline">
+		<input type="hidden" name="_csrf" value="${csrf}" /><input type="hidden" name="alert" value="${a.id}" /><input type="hidden" name="minutes" value="60" />
+		<button class="button small" type="submit" title="Sends nothing about this alert for an hour. It stays on this page.">Silence 1 h</button>
+	</form>`;
+}
+
+function alertRow(a: Alert, showEnd: boolean, silencing?: { silences: Silence[]; csrf: string }): SafeHtml {
+	const control = silencing ? silenceControl(a, silencing.silences, silencing.csrf) : null;
 	return html`<tr>
 		<td>${a.status === "resolved" ? html`<span class="badge badge-ok">resolved</span>` : severityBadge(a.severity)}</td>
 		<td>
 			${a.link ? html`<a class="strong" href="${a.link.replace(/^https?:\/\/[^/]+/, "")}">${a.title}</a>` : html`<span class="strong">${a.title}</span>`}
 			${a.detail ? html`<div class="muted small wrap">${a.detail}</div>` : ""}
+			${
+				// On a phone the control sits under the alert, where a fourth column would squeeze the text into single words.
+				control ? html`<div class="show-sm silence-inline">${control}</div>` : ""
+			}
 		</td>
 		<td class="nowrap small" title="${dateTime(a.startedAt)}">${ago(a.startedAt)}</td>
-		${showEnd ? html`<td class="hide-sm nowrap small">${a.status === "resolved" && a.resolvedAt ? `after ${duration(a.startedAt, a.resolvedAt)}` : a.status === "event" ? "event" : ""}</td>` : ""}
+		${showEnd ? html`<td class="hide-sm nowrap small">${a.status === "resolved" && a.resolvedAt ? `after ${duration(a.startedAt, a.resolvedAt)}` : a.status === "event" ? (a.notified ? "event" : "event, silenced") : ""}</td>` : ""}
+		${control ? html`<td class="right nowrap small hide-sm">${control}</td>` : ""}
 	</tr>`;
+}
+
+/** What a silence covers, in words: "Host offline on web-1", "Every rule on web-1", "Host CPU high on every host". */
+export function silenceScope(s: Silence, hostName: (id: number) => string | null): string {
+	const rule = s.rule ? RULE[s.rule].label : "Every rule";
+	const where = s.hostId === null ? "every host" : (hostName(s.hostId) ?? "a removed host");
+	return s.target && s.hostId === null ? rule : `${rule} on ${where}`;
+}
+
+function silencesSection(input: {
+	silences: Silence[];
+	hosts: { id: number; name: string }[];
+	everyHost: boolean;
+	silenceHost: number | null;
+	csrf: string;
+}): SafeHtml {
+	const hostName = (id: number) => input.hosts.find((h) => h.id === id)?.name ?? null;
+	const now = Date.now();
+	return html`<section class="group" id="silences">
+		<div class="group" data-live="alerts-silences">
+			<h2 class="group-title">Silences <span class="muted">${input.silences.length}</span></h2>
+			<p class="muted small">
+				A silenced alert still shows on this page, but nothing is sent. If it still fires when the silence ends, it is sent then. Use it for planned work, such
+				as an upgrade or a reboot.
+			</p>
+			${
+				input.silences.length === 0
+					? ""
+					: html`<div class="table-wrap">
+							<table class="table">
+								<thead>
+									<tr>
+										<th>Silenced</th>
+										<th class="hide-sm">Why</th>
+										<th class="hide-sm">Until</th>
+										<th></th>
+									</tr>
+								</thead>
+								<tbody>
+									${input.silences.map(
+										(s) =>
+											html`<tr>
+												<td>
+													<span class="strong">${silenceScope(s, hostName)}</span>
+													${Date.parse(s.startsAt) > now ? html` <span class="chip">starts ${dateTime(s.startsAt, false)}</span>` : ""}
+													${s.target ? html`<div class="muted small mono wrap">${s.target}</div>` : ""}
+													<div class="muted small show-sm">until ${dateTime(s.endsAt, false)}</div>
+												</td>
+												<td class="hide-sm small wrap">
+													${s.reason || html`<span class="muted">no reason given</span>`}${s.username ? html` <span class="muted">by ${s.username}</span>` : ""}
+												</td>
+												<td class="hide-sm nowrap small">${dateTime(s.endsAt, false)}</td>
+												<td class="right">
+													<form method="post" action="/alerts/silences/${s.id}/delete" class="inline">
+														<input type="hidden" name="_csrf" value="${input.csrf}" /><button class="button small" type="submit">Remove</button>
+													</form>
+												</td>
+											</tr>`,
+									)}
+								</tbody>
+							</table>
+						</div>`
+			}
+		</div>
+		<form method="post" action="/alerts/silences" class="panel stack silence-form">
+			<input type="hidden" name="_csrf" value="${input.csrf}" />
+			<div class="field-row">
+				<label
+					>Host
+					<select name="host">
+						${input.everyHost ? html`<option value="">Every host</option>` : ""}
+						${input.hosts.map((h) => html`<option value="${h.id}" ${h.id === input.silenceHost ? "selected" : ""}>${h.name}</option>`)}
+					</select></label
+				>
+				<label
+					>Rule
+					<select name="rule">
+						<option value="">Every rule</option>
+						${RULES.map((r) => html`<option value="${r.id}">${r.label}</option>`)}
+					</select></label
+				>
+			</div>
+			<div class="field-row">
+				<label
+					>Starts
+					<input name="starts" type="datetime-local" />
+					<small>Leave empty to start now.</small></label
+				>
+				<label
+					>Lasts
+					<select name="minutes">
+						${SILENCE_DURATIONS.map(([minutes, label]) => html`<option value="${minutes}" ${minutes === 60 ? "selected" : ""}>${label}</option>`)}
+					</select></label
+				>
+			</div>
+			<label>Why <input name="reason" type="text" maxlength="200" placeholder="Replacing a disk" autocomplete="off" /></label>
+			<div><button class="button" type="submit">Silence</button></div>
+		</form>
+	</section>`;
 }
 
 function duration(from: string, to: string): string {
@@ -31,7 +147,20 @@ function duration(from: string, to: string): string {
 	return `${Math.round(s / 86_400)} days`;
 }
 
-export function alertsPage(input: { firing: Alert[]; recent: Alert[]; channels: Channel[]; settings: Map<RuleId, RuleSetting>; csrf: string }): SafeHtml {
+export function alertsPage(input: {
+	firing: Alert[];
+	recent: Alert[];
+	silences: Silence[];
+	/** The hosts this account may silence. */
+	hosts: { id: number; name: string }[];
+	/** Whether this account may silence every host at once. */
+	everyHost: boolean;
+	/** The host the silence form opens on, as a link from a host page asks. */
+	silenceHost: number | null;
+	channels: Channel[];
+	settings: Map<RuleId, RuleSetting>;
+	csrf: string;
+}): SafeHtml {
 	return html`<section class="group" data-live="alerts-firing">
 			<h2 class="group-title">Firing now <span class="muted">${input.firing.length}</span></h2>
 			${
@@ -44,15 +173,17 @@ export function alertsPage(input: { firing: Alert[]; recent: Alert[]; channels: 
 										<th>Severity</th>
 										<th>Alert</th>
 										<th>Since</th>
+										<th class="hide-sm"></th>
 									</tr>
 								</thead>
 								<tbody>
-									${input.firing.map((a) => alertRow(a, false))}
+									${input.firing.map((a) => alertRow(a, false, { silences: input.silences, csrf: input.csrf }))}
 								</tbody>
 							</table>
 						</div>`
 			}
 		</section>
+		${silencesSection(input)}
 		<section class="group">
 			<div class="section-head">
 				<h2 class="group-title">Channels <span class="muted">${input.channels.length}</span></h2>
@@ -130,10 +261,10 @@ export function alertsPage(input: { firing: Alert[]; recent: Alert[]; channels: 
 															name="threshold:${r.id}"
 															type="number"
 															min="1"
-															max="${r.unit === "days" ? 90 : 100}"
+															max="${thresholdRange(r).max}"
 															value="${s.threshold ?? r.threshold}"
 															aria-label="${r.label} threshold"
-														/><span class="muted">${r.unit === "days" ? "days" : "%"}</span></span
+														/><span class="muted">${thresholdRange(r).unit}</span></span
 													>`
 												: ""
 										}

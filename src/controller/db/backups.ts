@@ -1,3 +1,4 @@
+import { moveDeployTokens } from "./tokens.ts";
 import type { BackupMode, BackupResultItem, DestinationConfig } from "../../shared/protocol.ts";
 import { decrypt, encrypt } from "../lib/secrets.ts";
 import { iso, sql, timestamp } from "./index.ts";
@@ -129,12 +130,16 @@ export async function destinationInUse(id: number): Promise<{ plans: number; bac
 	// Share backups count too: their plans, and their snapshots that still exist.
 	const [sp] = await sql`SELECT COUNT(*) AS n FROM share_backup_plans WHERE destination_id = ${id}`;
 	const [sb] = await sql`SELECT COUNT(*) AS n FROM share_backups WHERE destination_id = ${id} AND deleted_at IS NULL AND status = 'ok'`;
-	return { plans: Number(p.n) + Number(sp.n), backups: Number(b.n) + Number(sb.n) };
+	// And the controller's own backup.
+	const [cp] = await sql`SELECT COUNT(*) AS n FROM controller_backup_plan WHERE destination_id = ${id}`;
+	const [cb] = await sql`SELECT COUNT(*) AS n FROM controller_backups WHERE destination_id = ${id} AND deleted_at IS NULL AND status = 'ok'`;
+	return { plans: Number(p.n) + Number(sp.n) + Number(cp.n), backups: Number(b.n) + Number(sb.n) + Number(cb.n) };
 }
 
 export async function deleteDestination(id: number): Promise<void> {
 	await sql`DELETE FROM backups WHERE destination_id = ${id} AND deleted_at IS NOT NULL`;
 	await sql`DELETE FROM share_backups WHERE destination_id = ${id} AND (deleted_at IS NOT NULL OR status <> 'ok')`;
+	await sql`DELETE FROM controller_backups WHERE destination_id = ${id} AND (deleted_at IS NOT NULL OR status <> 'ok')`;
 	await sql`DELETE FROM backup_destinations WHERE id = ${id}`;
 }
 
@@ -172,6 +177,7 @@ export async function handOverStack(fromStackId: number, toStackId: number): Pro
 		INSERT INTO stack_services (stack_id, service, policy, auto)
 		SELECT ${toStackId}, service, policy, auto FROM stack_services WHERE stack_id = ${fromStackId}
 		ON CONFLICT (stack_id, service) DO NOTHING`;
+	await moveDeployTokens(fromStackId, toStackId);
 	return { plan: moved.length > 0 };
 }
 

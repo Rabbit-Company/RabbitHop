@@ -52,6 +52,15 @@ import { randomToken } from "../../lib/crypto.ts";
 import { STYLE_NONCE_HEADER } from "../../security.ts";
 import { flash, hostView, intParam, popFlash, requireAuth, treeHosts } from "./common.ts";
 import { seesHost } from "../../permissions.ts";
+import { createDeployToken, deleteDeployToken, getDeployToken, listDeployTokens, MAX_DEPLOY_TOKENS } from "../../db/tokens.ts";
+import { DEPLOY_API } from "../api/deploy.ts";
+import { config } from "../../config.ts";
+import { cleanText } from "../../../shared/validate.ts";
+
+/** Carries a deploy token to the one page that shows it. */
+interface TokenFlash extends Flash {
+	deployToken?: string;
+}
 
 const MAX_ENV = 64 * 1024;
 
@@ -284,6 +293,12 @@ export function stackRoutes(app: Web<AppState>, hub: Hub, deployments: Deploymen
 		const schedule = await getSchedule(stack.id);
 		const current = schedule || tab === "schedule" ? await getVersion(stack.id, stack.currentVersion) : null;
 		const updateCount = serviceUpdates.some((u) => u.checkedAt !== null) ? countUpdates(serviceUpdates) : null;
+		const note = popFlash<TokenFlash>(auth);
+		// Tokens are an admin's to hand out. Others do not learn which pipelines can deploy.
+		const deployTokens =
+			tab === "settings" && auth.user.role === "admin"
+				? { tokens: await listDeployTokens(stack.id), endpoint: `${config.server.domain}${DEPLOY_API}`, created: note?.deployToken ?? null }
+				: undefined;
 		let editor: SafeHtml | undefined;
 		if (tab === "editor") {
 			const version = await getVersion(stack.id, stack.currentVersion);
@@ -308,11 +323,13 @@ export function stackRoutes(app: Web<AppState>, hub: Hub, deployments: Deploymen
 				watch: [`host:${host.id}`],
 				actions: stackActions(stack, containers, auth.session.csrf, deployments.runningFor(stack.id), deployments.busy(stack.id) !== null),
 				editor: tab === "editor",
+				flash: note,
 			},
 			stackPage({
 				view,
 				stack,
 				tab,
+				deployTokens,
 				csrf: auth.session.csrf,
 				containers,
 				lastDeploy: lastDeploy ?? null,
@@ -553,6 +570,41 @@ export function stackRoutes(app: Web<AppState>, hub: Hub, deployments: Deploymen
 		const live = deployments.live(deploy.id);
 		const output = live?.output ?? deploy.output;
 		return Response.json({ output, total: live?.total ?? output.length, running: live !== null }, { headers: { "Cache-Control": NO_STORE } });
+	});
+
+	app.post("/hosts/:id/stacks/:sid/tokens", async (ctx) => {
+		const auth = await requireAuth(ctx);
+		if (auth instanceof Response) return auth;
+		const form = await formData(ctx);
+		checkCsrf(auth, form);
+		const { host, stack } = await loadStack(ctx);
+		const back = `/hosts/${host.id}/stacks/${stack.id}?tab=settings#deploy-tokens`;
+		const name = cleanText(field(form, "name"));
+		if (name.length < 1 || name.length > 64) {
+			flash(auth, { kind: "error", text: "Give the token a name of 1 to 64 characters." });
+			return redirect(back);
+		}
+		if ((await listDeployTokens(stack.id)).length >= MAX_DEPLOY_TOKENS) {
+			flash(auth, { kind: "error", text: `A stack has at most ${MAX_DEPLOY_TOKENS} deploy tokens. Revoke one that is no longer used.` });
+			return redirect(back);
+		}
+		const { token } = await createDeployToken(stack.id, name, auth.user.id);
+		await audit({ userId: auth.user.id, hostId: host.id, action: "stack.token.create", target: stack.name, detail: name, ip: clientIp(ctx) });
+		flash(auth, { kind: "ok", text: `Made the deploy token ${name}.`, deployToken: token } as TokenFlash);
+		return redirect(back);
+	});
+
+	app.post("/hosts/:id/stacks/:sid/tokens/:tid/delete", async (ctx) => {
+		const auth = await requireAuth(ctx);
+		if (auth instanceof Response) return auth;
+		checkCsrf(auth, await formData(ctx));
+		const { host, stack } = await loadStack(ctx);
+		const token = await getDeployToken(intParam(ctx.params.tid));
+		if (!token || token.stackId !== stack.id) throw notFound("This deploy token does not exist.");
+		await deleteDeployToken(token.id);
+		await audit({ userId: auth.user.id, hostId: host.id, action: "stack.token.revoke", target: stack.name, detail: token.name, ip: clientIp(ctx) });
+		flash(auth, { kind: "ok", text: `Revoked the deploy token ${token.name}. Pipelines that use it are refused from now on.` });
+		return redirect(`/hosts/${host.id}/stacks/${stack.id}?tab=settings#deploy-tokens`);
 	});
 
 	app.get("/hosts/:id/stacks/:sid/remove", async (ctx) => {
